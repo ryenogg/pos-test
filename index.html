@@ -559,7 +559,7 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   <input id="stNote" autocomplete="off">
   <p class="error" id="stMsg"></p>
   <button id="stSave" type="button" class="primary wide">Save stock check</button>
-  <h2 class="sec">Recent stock changes</h2>
+  <h2 class="sec">Stock history</h2>
   <div id="stHistory"></div>
 </main>
 
@@ -908,8 +908,26 @@ const CATS_KEY = "pos_categories_v1", SUPS_KEY = "pos_suppliers_v1";
 function loadList(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; } }
 let categories = loadList(CATS_KEY);     // [{ id, name }]
 let suppliers = loadList(SUPS_KEY);      // [{ id, name, active }]
-function saveCategories() { try { localStorage.setItem(CATS_KEY, JSON.stringify(categories)); return true; } catch (e) { return false; } }
-function saveSuppliers() { try { localStorage.setItem(SUPS_KEY, JSON.stringify(suppliers)); return true; } catch (e) { return false; } }
+let catalogBaseline = {categories:[],suppliers:[]};
+let catalogPending = 0;
+let catalogQueue = Promise.resolve();
+function saveCatalog(kind, data, key) {
+  if (!session || !session.online || !isOwner()) {
+    try { localStorage.setItem(key, JSON.stringify(data)); return true; } catch(e) { return false; }
+  }
+  const next = JSON.parse(JSON.stringify(data));
+  const prev = catalogBaseline[kind];
+  const entries = next.filter(e => !prev.some(p => JSON.stringify(p) === JSON.stringify(e)));
+  const removed = prev.filter(p => !next.some(e => e.id === p.id)).map(p=>p.id);
+  catalogBaseline[kind] = next;
+  catalogPending++;
+  catalogQueue = catalogQueue.then(async () => {
+    await serverApi("/api/catalog",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,entries,removed})});
+  }).catch(e => { alert("Server catalog save failed: " + e.message); }).finally(()=>{catalogPending--;});
+  return true;
+}
+function saveCategories() { return saveCatalog("categories",categories,CATS_KEY); }
+function saveSuppliers() { return saveCatalog("suppliers",suppliers,SUPS_KEY); }
 const normName = (t) => String(t).trim().replace(/\s+/g, " ");
 const sameName = (a, b) => normName(a).toLowerCase() === normName(b).toLowerCase();
 const supplierByName = (name) => suppliers.find(x => sameName(x.name, name)) || null;
@@ -1902,6 +1920,10 @@ async function pollLiveSync() {
   try {
     const snapshot = await serverApi("/api/sync/snapshot");
     if (session !== ownerSession) return;
+    if (!catalogPending && !$("formDlg").open && !$("mgrDlg").open && Array.isArray(snapshot.categories) && Array.isArray(snapshot.suppliers)) {
+      categories = snapshot.categories; suppliers = snapshot.suppliers;
+      catalogBaseline = JSON.parse(JSON.stringify({categories,suppliers}));
+    }
     const remoteSales = snapshot.sales || [];
     const saleIds = new Set(remoteSales.map(x => String(x.id)));
     const excludedSales = sales.filter(x => !x.id || !saleIds.has(String(x.id)));
@@ -3762,7 +3784,7 @@ function renderManager() {
     if (isCat) {
       const del = button("Delete", () => askConfirm("Delete the category “" + x.name + "”? Its products become uncategorized.", "Delete", () => {
         items.forEach(i => { if (i.categoryId === x.id) i.categoryId = null; });
-        categories = categories.filter(c => c !== x); saveCategories(); saveItems(); render(); renderManager();
+        categories = categories.filter(c => c !== x); saveCategories(); if (!session || !session.online) saveItems(); render(); renderManager();
       }));
       del.className = "danger"; actions.appendChild(del);
     } else {
