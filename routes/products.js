@@ -11,7 +11,7 @@ module.exports = function productsRouter(db, requireOwner) {
   });
   router.post("/", requireOwner, (req, res) => {
     const p = req.body;
-    const name = typeof p?.name === "string" ? p.name.trim() : "";
+    const name = typeof p?.name === "string" ? p.name.trim().replace(/\s+/g, " ").replace(/(^|\s)(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase()) : "";
     if (!p || typeof p.id !== "string" || !p.id.trim() || p.id.length > 200 || !name || name.length > 300 ||
         !isMoney(p.price) || (p.cost != null && p.cost !== "" && !isMoney(p.cost)) ||
         (p.stock != null && !isStock(p.stock)) || (p.barcode != null && typeof p.barcode !== "string") ||
