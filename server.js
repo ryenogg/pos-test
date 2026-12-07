@@ -107,6 +107,24 @@ app.use("/api/sales", salesRouter(db, auth.requireOwner));
 app.use("/api/refunds", refundsRouter(db, auth.requireOwner));
 app.use("/api/checkout", checkoutRouter(db, auth.requireOwner));
 app.use("/api/migrate", migrationRouter(db, auth.requireOwner));
+db.exec("CREATE TABLE IF NOT EXISTS catalog_lists (kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(kind,id))");
+app.post("/api/catalog", auth.requireOwner, (req,res) => {
+  const {kind,entries,removed} = req.body;
+  if (!["categories","suppliers"].includes(kind) || !Array.isArray(entries) || !Array.isArray(removed)) return res.status(400).json({error:"Invalid catalog update"});
+  try {
+    db.transaction(()=>{
+      for (const e of entries) {
+        if (typeof e.id !== "string" || typeof e.name !== "string" || !e.name.trim()) throw new Error("Invalid catalog entry");
+        db.prepare("INSERT INTO catalog_lists(kind,id,data) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data").run(kind,e.id,JSON.stringify({id:e.id,name:e.name.trim(),active:e.active!==false}));
+      }
+      for (const id of removed) {
+        if (kind !== "categories") throw new Error("Suppliers cannot be deleted");
+        db.prepare("DELETE FROM catalog_lists WHERE kind=? AND id=?").run(kind,id);
+        db.prepare("UPDATE products SET metadata_json=json_set(metadata_json, '$.categoryId', NULL),updated_at=? WHERE json_extract(metadata_json, '$.categoryId')=?").run(new Date().toISOString(),id);
+      }
+    })(); res.json({ok:true});
+  } catch(e) { res.status(409).json({error:e.message}); }
+});
 db.exec("CREATE TABLE IF NOT EXISTS stock_history (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL)");
 app.post("/api/stock-check", auth.requireOwner, (req,res) => {
   try {
@@ -157,7 +175,7 @@ app.get("/api/sync/snapshot", auth.requireOwner, (_req, res) => {
         amount: r.amount / 100, spread: r.spread, deletedAt: r.deleted_at }));
     res.set("Cache-Control", "no-store");
     const adjustments = db.prepare("SELECT id,data FROM stock_history ORDER BY id").all().map(r=>({...JSON.parse(r.data),id:"server-stock-"+r.id}));
-    res.json({ ok: true, products, sales, expenses, adjustments, serverTime: new Date().toISOString() });
+    res.json({ ok: true, products, sales, expenses, adjustments, categories: db.prepare("SELECT data FROM catalog_lists WHERE kind='categories'").all().map(r=>JSON.parse(r.data)), suppliers: db.prepare("SELECT data FROM catalog_lists WHERE kind='suppliers'").all().map(r=>JSON.parse(r.data)), serverTime: new Date().toISOString() });
   } catch (e) {
     console.error("Sync snapshot failed", e);
     res.status(500).json({ ok: false, error: "Unable to load shared snapshot" });
