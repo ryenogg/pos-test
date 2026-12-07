@@ -1871,6 +1871,10 @@ async function pollLiveSync() {
   try {
     const snapshot = await serverApi("/api/sync/snapshot");
     if (session !== ownerSession) return;
+    const remoteRefunds = (await serverApi("/api/refunds")).refunds || [];
+    const ids = new Set(remoteRefunds.map(r => r.id));
+    refunds = [...refunds.filter(r => !ids.has(r.id)), ...remoteRefunds];
+    if (!$("refundsView").hidden && !refundSale) renderRefunds();
     const remoteProducts = snapshot.products || [];
     // Do not change products while an edit form is open. The next poll will retry.
     if (!$("formDlg").open && !productSaveInProgress && generationAtStart === productChangeGeneration) {
@@ -1891,8 +1895,8 @@ async function pollLiveSync() {
       if (JSON.stringify(items) !== JSON.stringify(next)) {
         const previous = items;
         items = next;
-        if (!saveItems()) items = previous;
-        else {
+        saveItems();
+        {
           render();
           if (!$("alertsView").hidden) renderAlerts();
           renderCart();
@@ -1906,8 +1910,8 @@ async function pollLiveSync() {
     const nextSales = remoteSales;
     if (JSON.stringify(sales) !== JSON.stringify(nextSales)) {
       const previous = sales; sales = nextSales;
-      if (!saveSales()) sales = previous;
-      else { renderSales(); if (!$("dashboardView").hidden) renderDashboard(); }
+      saveSales();
+      { renderSales(); if (!$("dashboardView").hidden) renderDashboard(); }
     }
     const remoteExpenses = snapshot.expenses || [];
     const expenseIds = new Set(remoteExpenses.map(x => String(x.id)));
@@ -2141,8 +2145,9 @@ async function finishSale() {
         qty: l.qty, custom: !!l.custom, expiry: l.date || null }; })
     };
     const request = window.pendingServerCheckout;
-    try { localStorage.setItem("pos_pending_checkout_v1", JSON.stringify(request)); }
-    catch (_) { return showMsg("Checkout stopped: browser could not preserve the pending request."); }
+    if (request.fingerprint !== fingerprint) return showMsg("Earlier checkout unresolved. Check server sales before continuing.");
+    if (window.checkoutSending) return;
+    window.checkoutSending = true;
     try {
       const result = await serverApi("/api/checkout", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -2152,7 +2157,7 @@ async function finishSale() {
       // Keep a local receipt copy, but the server is authoritative.
       if (!sales.some(s => s.id === sale.id)) { sales.push(sale); saveSales(); }
       window.pendingServerCheckout = null;
-      localStorage.removeItem("pos_pending_checkout_v1");
+      try { localStorage.removeItem("pos_pending_checkout_v1"); } catch (_) {}
       cart = [];
       saveCart();
       $("received").value = ""; $("ewRef").value = ""; $("ewNote").value = "";
@@ -2168,7 +2173,7 @@ async function finishSale() {
     } catch (e) {
       showMsg("Checkout was not confirmed: " + e.message +
         ". Do not change the cart before retrying. The same request ID will be used.");
-    }
+    } finally { window.checkoutSending = false; }
     return;
   }
   const stockError = validateCheckoutStock();
@@ -3093,7 +3098,29 @@ function processRefund() {
   const amount = r2(lines.reduce((t, l) => t + l.price * l.qty, 0));
   const restock = $("rfRestock").checked;
 
-  askConfirm("Refund " + money(amount) + " for receipt #" + pad4(sale.no) + (ewallet ? " to the e-wallet?" : " in cash?"), "Refund", () => {
+  askConfirm("Refund " + money(amount) + " for receipt #" + pad4(sale.no) + (ewallet ? " to the e-wallet?" : " in cash?"), "Refund", async () => {
+    if (session && session.online && isOwner()) {
+      if (window.refundSending) return;
+      const payload = {saleNo:sale.no, lines:lines.map(l=>({lineIndex:l.lineIndex,qty:l.qty})), reason, reference, note:$("rfNote").value.trim(), restock, shiftId:currentShiftId()};
+      const fingerprint=JSON.stringify(payload);
+      if (window.pendingRefund && window.pendingRefund.fingerprint!==fingerprint) return err("Earlier refund unresolved. Retry original refund before changing details.");
+      window.refundSending=true;
+      try {
+        const remote=(await serverApi("/api/refunds")).refunds || [];
+        const ids=new Set(remote.map(r=>r.id));
+        if(refunds.some(r=>r.saleNo===sale.no && !ids.has(r.id))) return err("Historical local refund needs reconciliation before refunding this receipt.");
+        if(!window.pendingRefund) window.pendingRefund={id:uid(),fingerprint};
+        const result=await serverApi("/api/refunds/process",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,id:window.pendingRefund.id})});
+        const rf=result.refund;
+        refunds=[...refunds.filter(r=>r.id!==rf.id),rf];
+        window.pendingRefund=null;
+        refundSale=null; $("rfSearch").value=""; renderRefunds();
+        $("rfMsg").textContent="Refund #"+pad4(rf.no)+" recorded: "+money(rf.amount)+". "+(restock?"Eligible stock restored.":"No stock returned.");
+        await pollLiveSync();
+      } catch(e){err("Refund not confirmed: "+e.message+". Check refund history before retrying.");}
+      finally {window.refundSending=false;}
+      return;
+    }
     const no = refunds.length ? Math.max(...refunds.map(x => x.no)) + 1 : 1;
     const rf = { id: uid(), no, date: new Date().toISOString(), saleNo: sale.no, method: ewallet ? "ewallet" : "cash", reference,
                  reason, note: $("rfNote").value.trim(), restock, lines, amount, shiftId: currentShiftId(),
