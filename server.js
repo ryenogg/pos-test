@@ -109,13 +109,13 @@ app.use("/api/checkout", checkoutRouter(db, auth.requireOwner));
 app.use("/api/migrate", migrationRouter(db, auth.requireOwner));
 db.exec("CREATE TABLE IF NOT EXISTS catalog_lists (kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(kind,id))");
 app.post("/api/catalog", auth.requireOwner, (req,res) => {
-  const {kind,entries,removed} = req.body;
+  const {kind,entries,removed,importOnly} = req.body;
   if (!["categories","suppliers"].includes(kind) || !Array.isArray(entries) || !Array.isArray(removed)) return res.status(400).json({error:"Invalid catalog update"});
   try {
     db.transaction(()=>{
       for (const e of entries) {
         if (typeof e.id !== "string" || typeof e.name !== "string" || !e.name.trim()) throw new Error("Invalid catalog entry");
-        db.prepare("INSERT INTO catalog_lists(kind,id,data) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data").run(kind,e.id,JSON.stringify({id:e.id,name:e.name.trim(),active:e.active!==false}));
+        db.prepare(importOnly ? "INSERT OR IGNORE INTO catalog_lists(kind,id,data) VALUES(?,?,?)" : "INSERT INTO catalog_lists(kind,id,data) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data").run(kind,e.id,JSON.stringify({id:e.id,name:e.name.trim(),active:e.active!==false}));
       }
       for (const id of removed) {
         if (kind !== "categories") throw new Error("Suppliers cannot be deleted");
