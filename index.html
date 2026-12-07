@@ -473,7 +473,7 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   <div id="profitX"></div>
   <h2 class="sec">Products sold in this period</h2>
   <div id="itemsSold"></div>
-  <h2 class="sec">Receipts (tap one to open it)</h2>
+  <h2 class="sec">Receipts in this period (tap one to open it)</h2>
   <button id="salesUploadServer" type="button" onclick="uploadLocalSalesToServer()">Upload local sales to test server (owner only)</button>
   <p id="salesSyncStatus" class="meta" aria-live="polite">Manual upload only. Sales remain in this browser.</p>
   <div id="salesList"></div>
@@ -3451,7 +3451,11 @@ function renderSales() {
   // Receipt list, newest first
   const list = $("salesList");
   list.textContent = "";
-  for (const sale of [...sales].reverse()) {
+  const periodSales = cur ? sales.filter(sale => periodOf(sale.date, salesMode).key === cur.key) : [];
+  if (!periodSales.length) {
+    const empty = document.createElement("p"); empty.className = "empty"; empty.textContent = "No receipts in this period."; list.appendChild(empty);
+  }
+  for (const sale of [...periodSales].sort((a, b) => new Date(b.date) - new Date(a.date))) {
     const row = document.createElement("button"); row.className = "srow";
     const left = document.createElement("span");
     left.textContent = "#" + String(sale.no).padStart(4, "0");
