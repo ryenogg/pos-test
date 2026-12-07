@@ -1914,6 +1914,7 @@ async function pollLiveSync() {
     refunds = [...refunds.filter(r => !ids.has(r.id)), ...remoteRefunds];
     renderSales(); renderDashboard();
     if (!$("refundsView").hidden && !refundSale) renderRefunds();
+    if (Array.isArray(snapshot.adjustments) && !productSaveInProgress) adjustments = snapshot.adjustments;
     const remoteProducts = snapshot.products || [];
     // Do not change products while an edit form is open. The next poll will retry.
     if (!$("formDlg").open && !productSaveInProgress && generationAtStart === productChangeGeneration) {
@@ -3796,6 +3797,7 @@ function logAdjustment(it, batchDate, type, expected, counted, unitCost, note) {
                      diff: counted - expected, value: r2((counted - expected) * unitCost), by: whoName(), note: note || "" });
 }
 
+let stockVersions = {};
 let stockCounts = {};      // what has been typed so far, so searching doesn't lose it
 function renderStock() {
   const q = $("stSearch").value.trim().toLowerCase();
@@ -3819,7 +3821,7 @@ function renderStock() {
       const inp = document.createElement("input");
       inp.type = "number"; inp.inputMode = "numeric"; inp.min = 0; inp.step = 1; inp.placeholder = "Counted";
       inp.style.cssText = "width:100px;flex:none"; inp.value = stockCounts[r.key] ?? "";
-      inp.oninput = () => { stockCounts[r.key] = inp.value; };
+      inp.oninput = () => { if (!stockVersions[it.id]) stockVersions[it.id] = it.updated_at; stockCounts[r.key] = inp.value; };
       row.append(lab, inp);
       card.appendChild(row);
     }
@@ -3837,7 +3839,7 @@ function renderStock() {
     small.textContent = new Date(a.date).toLocaleString() + " · " + (a.type === "discard" ? "discarded" : "stock check") + " · " + a.by + (a.note ? " · " + a.note : "");
     left.appendChild(small);
     const right = document.createElement("strong");
-    right.textContent = (a.diff > 0 ? "+" : "") + a.diff + " (" + money(a.value) + ")";
+    right.textContent = (a.diff > 0 ? "+" + a.diff + " added" : Math.abs(a.diff) + " missing") + " (" + money(a.value) + ")";
     if (a.value < 0) right.className = "low";
     row.append(left, right);
     hist.appendChild(row);
@@ -3855,15 +3857,30 @@ function saveStockCheck() {
     for (const p of parts) {
       const raw = stockCounts[p.key];
       if (raw === undefined || String(raw).trim() === "") continue;           // not counted
-      const c = parseInt(raw, 10);
-      if (isNaN(c) || c < 0) return msg("Counts must be numbers, 0 or more (check " + it.name + ").");
+      const c = Number(raw);
+      if (!Number.isSafeInteger(c) || c < 0) return msg("Counts must be numbers, 0 or more (check " + it.name + ").");
+      if (stockVersions[it.id] && stockVersions[it.id] !== it.updated_at) { stockCounts = {}; stockVersions = {}; renderStock(); return msg("Stock changed on server. Please recount."); }
       if (c !== p.expected) changes.push({ it, b: p.b, expected: p.expected, counted: c });
     }
   }
   if (!changes.length) return msg("No differences to save. Type the number you counted next to a date.");
   const net = r2(changes.reduce((t, c) => t + (c.counted - c.expected) * unitCostOf(c.it, c.b), 0));
-  askConfirm(changes.length + (changes.length === 1 ? " difference" : " differences") + " found. The value of your stock changes by " + money(net) + ". Save?", "Save", () => {
+  askConfirm(changes.length + (changes.length === 1 ? " difference" : " differences") + " found. The value of your stock changes by " + money(net) + ". Save?", "Save", async () => {
     const note = $("stNote").value.trim();
+    if (session && session.online && isOwner()) {
+      const grouped = new Map();
+      for (const c of changes) {
+        if (!grouped.has(c.it.id)) grouped.set(c.it.id,{id:c.it.id,version:c.it.updated_at,counts:[]});
+        grouped.get(c.it.id).counts.push({index:c.b ? c.it.batches.indexOf(c.b) : -1,expected:c.expected,counted:c.counted});
+      }
+      productSaveInProgress = true; productChangeGeneration++;
+      try {
+        const result = await serverApi("/api/stock-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({changes:[...grouped.values()],note})});
+        adjustments = result.history; stockCounts = {}; stockVersions = {}; $("stNote").value = "";
+        items = (await serverApi("/api/products")).products; render(); renderStock(); msg("Stock check saved on server.");
+      } catch(e) { msg(e.message); } finally { productSaveInProgress = false; }
+      return;
+    }
     const oldItems = JSON.stringify(items), oldAdjustments = JSON.stringify(adjustments);
     for (const c of changes) {
       logAdjustment(c.it, c.b ? c.b.date : null, "count", c.expected, c.counted, unitCostOf(c.it, c.b), note);
