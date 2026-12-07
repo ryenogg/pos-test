@@ -203,6 +203,40 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   .checkout-product-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,110px),1fr)); }
 }
 @media print { body.has-cart { padding-right: 0 !important; } }
+
+/* Responsive typography: wrap at words first, keep monetary values together. */
+@media screen {
+  html { font-size: clamp(14px, calc(12px + .35vw), 17px); }
+  body { font-size: 1rem; line-height: 1.45; }
+  main, #cpBody { overflow-wrap: break-word; word-break: normal; }
+  h1 { font-size: clamp(1.3rem, 2.5vw, 1.8rem); }
+  .sec { font-size: clamp(1rem, 1.6vw, 1.2rem); }
+  button, .big, .srow, .stat, .name, .meta, .item-top > :first-child,
+  .rline > :first-child, .mrow > :first-child, .srow > :first-child {
+    overflow-wrap: break-word; word-break: normal; hyphens: none;
+  }
+  button { padding: .65em .8em; line-height: 1.25; }
+  .bar > button { flex-basis: auto; min-width: max-content; }
+  .stat strong { font-size: clamp(1.05rem, 2vw, 1.4rem); }
+  .price, .rline > :last-child, .mrow > :last-child, .srow > :last-child,
+  .total > :last-child { white-space: nowrap; overflow-wrap: normal; flex-shrink: 0; font-size: .95em; }
+  .item-top, .cart-top, .mrow, .srow, .rline { flex-wrap: wrap; }
+  .item-top > :first-child, .mrow > :first-child, .srow > :first-child, .rline > :first-child { flex: 1 1 8em; }
+  .stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+  .ptable { overflow-wrap: break-word; }
+  #cpBody .total { flex-wrap: wrap; }
+  #stList { overflow-x: auto; }
+  #stList table { min-width: 340px; }
+  @media (max-width: 600px) {
+    body.has-cart main { padding: 10px 8px; }
+    .bar > button { flex: 1 1 auto !important; }
+    input, select, textarea { font-size: max(16px, 1rem); }
+    .stat { padding: 10px; }
+    .qty { gap: 4px; }
+    .qty button { padding: 6px 9px; }
+  }
+}
+
 </style>
 <style>
 .checkout-product-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:10px; margin-top:8px; }
