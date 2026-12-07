@@ -175,6 +175,21 @@
     #toast { bottom: 24px; }
   }
   @media print { #cartPanel, #toast { display: none !important; } body.has-cart { padding: 0 !important; } }
+@media screen and (min-width: 1100px) {
+  main { max-width: 1100px; padding: 24px 32px; }
+  body.has-cart { padding-right: clamp(360px, 30vw, 460px); }
+  #cartPanel { width: clamp(360px, 30vw, 460px); }
+  #cpBody { padding: 20px; }
+  .bar, .row, .actions { gap: 12px; }
+  .bar > input, .bar > select, .row > div { min-width: 0; }
+  .item { padding: 16px 20px; margin-bottom: 12px; }
+  .meta, label, .actions button { font-size: 1rem; }
+  .item-top, .mrow, .srow { flex-wrap: wrap; }
+  .name { overflow-wrap: anywhere; }
+  .ptable th, .ptable td { padding: 10px 12px; }
+  #formDlg { width: min(90vw, 760px); padding: 24px; }
+  .stats { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+}
 </style>
 </head>
 <body>
@@ -499,6 +514,8 @@
 <main id="stockView" hidden>
   <h1>Stock check</h1>
   <p class="sub">Count what is really on the shelf for each expiration date and type the number. Leave a box empty for anything you did not count.</p>
+  <label for="stMode">Adjustment method</label>
+  <select id="stMode"><option value="replace">Replace with counted quantity</option><option value="add">Add quantity to current stock</option></select>
   <input id="stSearch" placeholder="Search by name or barcode" autocomplete="off">
   <div id="stList" style="margin-top:10px"></div>
   <label for="stNote">Note (optional)</label>
@@ -728,6 +745,7 @@ let editingId = null;         // null = adding a new item, otherwise the id bein
 
 // Older items had one stock number plus a list of dates. Convert them to "batches" (a date with its own quantity).
 function migrateItem(it) {
+  it.barcode = it.barcode || "";
   if (!Array.isArray(it.batches)) {
     const dates = Array.isArray(it.expiries) ? it.expiries.filter(Boolean).sort() : [];
     it.batches = dates.map((d, n) => ({ date: d, qty: n === 0 ? it.stock : 0 }));   // all stock on the first date
@@ -796,7 +814,7 @@ async function syncProductsAfterLogin() {
   if (!confirm(summary)) return;
   const added = [];
   for (const it of remoteOnly) {
-    const clean = { ...it };
+    const clean = { ...it, barcode: it.barcode || "" };
     delete clean.created_at; delete clean.updated_at;
     items.push(migrateItem(clean)); added.push(String(clean.id));
   }
@@ -952,7 +970,7 @@ function render() {
 
   const sorter = SORTERS[$("sortSel").value] || byName;
   const shown = items
-    .filter(i => i.name.toLowerCase().includes(q) || i.barcode.includes(q))
+    .filter(i => i.name.toLowerCase().includes(q) || String(i.barcode || "").includes(q))
     .filter(i => cf === "" || (cf === "none" ? !catName(i) : i.categoryId === cf))
     .sort(sorter);
 
@@ -1574,7 +1592,7 @@ function renderBrowse() {
   const q = $("browseSearch").value.trim().toLowerCase();
   const list = $("browseList");
   list.textContent = "";
-  const shown = items.filter(i => !q || i.name.toLowerCase().includes(q) || i.barcode.includes(q)).sort(byName).slice(0, 40);
+  const shown = items.filter(i => !q || i.name.toLowerCase().includes(q) || String(i.barcode || "").includes(q)).sort(byName).slice(0, 40);
   if (!shown.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = items.length ? "No products match your search." : "No products yet."; list.appendChild(p); }
   for (const it of shown) {
     const row = document.createElement("button"); row.className = "srow";
@@ -3356,6 +3374,7 @@ $("tabStaff").onclick = () => showTab("staff");
 $("tabStock").onclick = () => showTab("stock");
 $("stSearch").addEventListener("input", renderStock);
 $("stSave").onclick = saveStockCheck;
+$("stMode").onchange = () => { stockCounts = {}; renderStock(); };
 $("dateCancel").onclick = () => $("dateDlg").close();
 $("menuBtn").onclick = () => ($("sideMenu").classList.contains("open") ? closeMenu() : openMenu());
 $("menuBackdrop").onclick = closeMenu;
@@ -3450,7 +3469,7 @@ function renderStock() {
   const q = $("stSearch").value.trim().toLowerCase();
   const list = $("stList");
   list.textContent = "";
-  const shown = items.filter(i => !q || i.name.toLowerCase().includes(q) || i.barcode.includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+  const shown = items.filter(i => !q || i.name.toLowerCase().includes(q) || String(i.barcode || "").includes(q)).sort((a, b) => a.name.localeCompare(b.name));
   if (!shown.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "No products found."; list.appendChild(p); }
   for (const it of shown) {
     const card = document.createElement("div"); card.className = "item";
@@ -3466,7 +3485,7 @@ function renderStock() {
       const row = document.createElement("div"); row.className = "row"; row.style.cssText = "align-items:center;margin-top:8px";
       const lab = document.createElement("span"); lab.style.flex = "1"; lab.textContent = r.label + " · expected " + r.expected;
       const inp = document.createElement("input");
-      inp.type = "number"; inp.inputMode = "numeric"; inp.min = 0; inp.step = 1; inp.placeholder = "Counted";
+      inp.type = "number"; inp.inputMode = "numeric"; inp.min = 0; inp.step = 1; inp.placeholder = $("stMode").value === "add" ? "Add qty" : "Counted";
       inp.style.cssText = "width:100px;flex:none"; inp.value = stockCounts[r.key] ?? "";
       inp.oninput = () => { stockCounts[r.key] = inp.value; };
       row.append(lab, inp);
@@ -3504,8 +3523,9 @@ function saveStockCheck() {
     for (const p of parts) {
       const raw = stockCounts[p.key];
       if (raw === undefined || String(raw).trim() === "") continue;           // not counted
-      const c = parseInt(raw, 10);
-      if (isNaN(c) || c < 0) return msg("Counts must be numbers, 0 or more (check " + it.name + ").");
+      const entered = Number(raw);
+      const c = $("stMode").value === "add" ? Number(p.expected) + entered : entered;
+      if (!Number.isSafeInteger(entered) || entered < 0 || !Number.isSafeInteger(c) || c < 0) return msg("Counts must be numbers, 0 or more (check " + it.name + ").");
       if (c !== p.expected) changes.push({ it, b: p.b, expected: p.expected, counted: c });
     }
   }
@@ -3518,7 +3538,7 @@ function saveStockCheck() {
       logAdjustment(c.it, c.b ? c.b.date : null, "count", c.expected, c.counted, unitCostOf(c.it, c.b), note);
       if (c.b) c.b.qty = c.counted; else c.it.stock = c.counted;
     }
-    for (const it of items) if (it.batches && it.batches.length) {            // drop empty dates and re-add the totals
+    for (const it of new Set(changes.map(c => c.it))) if (it.batches && it.batches.length) {            // drop empty dates and re-add the totals
       it.batches = it.batches.filter(b => b.qty > 0);
       it.stock = it.batches.reduce((t, b) => t + b.qty, 0);
     }
@@ -3531,6 +3551,7 @@ function saveStockCheck() {
       if (!saveItems()) return msg("URGENT: Stock adjustment history failed and inventory rollback failed. Stop and verify stock.");
       return msg("Stock check history could not be saved. Inventory was restored.");
     }
+    for (const it of new Set(changes.map(c => c.it))) void syncSavedProductToServer(it);
     stockCounts = {}; $("stNote").value = "";
     render(); renderStock();
     msg("Saved " + changes.length + (changes.length === 1 ? " change." : " changes."));
