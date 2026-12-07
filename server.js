@@ -107,6 +107,40 @@ app.use("/api/sales", salesRouter(db, auth.requireOwner));
 app.use("/api/refunds", refundsRouter(db, auth.requireOwner));
 app.use("/api/checkout", checkoutRouter(db, auth.requireOwner));
 app.use("/api/migrate", migrationRouter(db, auth.requireOwner));
+db.exec("CREATE TABLE IF NOT EXISTS stock_history (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL)");
+app.post("/api/stock-check", auth.requireOwner, (req,res) => {
+  try {
+    const changes = req.body.changes;
+    if (!Array.isArray(changes) || !changes.length) throw new Error("No counts supplied");
+    const history = db.transaction(() => {
+      const seen = new Set();
+      for (const change of changes) {
+        if (seen.has(change.id)) throw new Error("Duplicate product in count");
+        seen.add(change.id);
+        const row = db.prepare("SELECT * FROM products WHERE id=?").get(change.id);
+        if (!row || row.updated_at !== change.version) throw new Error("Stock changed on server. Refresh and recount.");
+        const batches = JSON.parse(row.batches_json);
+        let stock = row.stock;
+        const keys = new Set();
+        for (const c of change.counts) {
+          if (!Number.isSafeInteger(c.counted) || c.counted < 0 || c.counted > 1000000000 || keys.has(c.index)) throw new Error("Invalid count");
+          keys.add(c.index);
+          const b = batches.length ? batches[c.index] : null;
+          if (batches.length ? !b : c.index !== -1) throw new Error("Invalid batch");
+          const expected = b ? b.qty : stock;
+          if (expected !== c.expected) throw new Error("Stock changed. Recount.");
+          if (b) b.qty = c.counted; else stock = c.counted;
+          const diff = c.counted - expected;
+          if (diff) db.prepare("INSERT INTO stock_history(data) VALUES (?)").run(JSON.stringify({date:new Date().toISOString(),itemId:row.id,name:row.name,batchDate:b?.date || null,type:"count",expected,counted:c.counted,diff,value:Math.round(diff*(b?.cost ?? (row.cost || 0)/100)*100)/100,by:"Owner",note:String(req.body.note || "").slice(0,1000)}));
+        }
+        if (batches.length) stock = batches.reduce((sum,b)=>sum+b.qty,0);
+        db.prepare("UPDATE products SET stock=?,batches_json=?,updated_at=? WHERE id=?").run(stock,JSON.stringify(batches.filter(b=>b.qty>0)),new Date().toISOString(),row.id);
+      }
+      return db.prepare("SELECT id,data FROM stock_history ORDER BY id").all().map(r=>({...JSON.parse(r.data),id:"server-stock-"+r.id}));
+    })();
+    res.json({ok:true,history});
+  } catch(e) { res.status(409).json({ok:false,error:e.message}); }
+});
 
 // Read-only shared snapshot for future browser migration and reconciliation.
 // Never auto-import or overwrite device-local data on a GET request.
@@ -122,7 +156,8 @@ app.get("/api/sync/snapshot", auth.requireOwner, (_req, res) => {
       .map(r => ({ ...JSON.parse(r.metadata_json || "{}"), id: r.id, date: r.date,
         amount: r.amount / 100, spread: r.spread, deletedAt: r.deleted_at }));
     res.set("Cache-Control", "no-store");
-    res.json({ ok: true, products, sales, expenses, serverTime: new Date().toISOString() });
+    const adjustments = db.prepare("SELECT id,data FROM stock_history ORDER BY id").all().map(r=>({...JSON.parse(r.data),id:"server-stock-"+r.id}));
+    res.json({ ok: true, products, sales, expenses, adjustments, serverTime: new Date().toISOString() });
   } catch (e) {
     console.error("Sync snapshot failed", e);
     res.status(500).json({ ok: false, error: "Unable to load shared snapshot" });
