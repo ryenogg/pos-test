@@ -1938,18 +1938,25 @@ async function pollLiveSync() {
       catalogBaseline = JSON.parse(JSON.stringify({categories,suppliers}));
     }
     const remoteSales = snapshot.sales || [];
+    let reportsChanged = JSON.stringify(sales) !== JSON.stringify(remoteSales);
+    let stockChanged = false;
     const saleIds = new Set(remoteSales.map(x => String(x.id)));
     const excludedSales = sales.filter(x => !x.id || !saleIds.has(String(x.id)));
     const archivedSales = backupExcludedOwnerRecords("sales", excludedSales);
     sales = remoteSales;
     if (!archivedSales) window.ownerSalesCacheBlocked = true;
-    renderSales(); renderDashboard();
     const remoteRefunds = (await serverApi("/api/refunds")).refunds || [];
     const ids = new Set(remoteRefunds.map(r => r.id));
-    refunds = [...refunds.filter(r => !ids.has(r.id)), ...remoteRefunds];
-    renderSales(); renderDashboard();
-    if (!$("refundsView").hidden && !refundSale) renderRefunds();
-    if (Array.isArray(snapshot.adjustments) && !productSaveInProgress) adjustments = snapshot.adjustments;
+    const nextRefunds = [...refunds.filter(r => !ids.has(r.id)), ...remoteRefunds];
+    const refundsChanged = JSON.stringify(refunds) !== JSON.stringify(nextRefunds);
+    refunds = nextRefunds;
+    reportsChanged ||= refundsChanged;
+    if (reportsChanged && !$("refundsView").hidden && !refundSale) renderRefunds();
+    if (Array.isArray(snapshot.adjustments) && !productSaveInProgress) {
+      stockChanged = JSON.stringify(adjustments) !== JSON.stringify(snapshot.adjustments);
+      adjustments = snapshot.adjustments;
+      reportsChanged ||= stockChanged;
+    }
     
     const remoteProducts = snapshot.products || [];
     // Do not change products while an edit form is open. The next poll will retry.
@@ -1971,6 +1978,7 @@ async function pollLiveSync() {
       if (JSON.stringify(items) !== JSON.stringify(next)) {
         const previous = items;
         items = next;
+        stockChanged = true; reportsChanged = true;
         saveItems();
         {
           render();
@@ -1980,7 +1988,7 @@ async function pollLiveSync() {
       }
     }
 
-    if (!$("stockView").hidden && !document.activeElement?.closest("#stList") && !productSaveInProgress) renderStock();
+    if (stockChanged && !$("stockView").hidden && !document.activeElement?.closest("#stList") && !productSaveInProgress) renderStock();
     const remoteExpenses = snapshot.expenses || [];
     const expenseIds = new Set(remoteExpenses.map(x => String(x.id)));
     const excludedExpenses = expenses.filter(x => !expenseIds.has(String(x.id)));
@@ -1989,7 +1997,11 @@ async function pollLiveSync() {
     if (JSON.stringify(expenses) !== JSON.stringify(nextExpenses)) {
       const previous = expenses; expenses = nextExpenses;
       if (!saveExpenses()) expenses = previous;
-      else { renderExpenses(); if (!$("dashboardView").hidden) renderDashboard(); }
+      else { renderExpenses(); reportsChanged = true; }
+    }
+    if (reportsChanged) {
+      if (!$("salesView").hidden) renderSales();
+      if (!$("dashboardView").hidden) renderDashboard();
     }
     liveSyncLastError = "";
     liveSyncStatus("Shared sync connected · updates every 3 seconds");
