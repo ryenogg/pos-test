@@ -3264,12 +3264,14 @@ function buildPeriods(mode) {
   const map = {};
   const get = (date) => {
     const p = periodOf(date, mode);
-    return map[p.key] || (map[p.key] = { ...p, revenue: 0, cogs: 0, profit: 0, count: 0, units: 0, noCost: false, refundTotal: 0, refundCount: 0, byItem: {} });
+    return map[p.key] || (map[p.key] = { ...p, revenue: 0, cogs: 0, profit: 0, count: 0, units: 0, noCost: false, refundTotal: 0, refundCount: 0, customPaid: 0, ewalletPaid: 0, byItem: {} });
   };
   for (const sale of sales) {
     const e = get(sale.date);
     e.revenue += sale.total; e.count++;
+    if (!isCashPayment(sale)) e.ewalletPaid += sale.total;
     for (const l of sale.lines) {
+      if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid += l.price * l.qty;
       const k = lineKey(l);
       const row = e.byItem[k] || (e.byItem[k] = { name: l.name, units: 0, revenue: 0, profit: 0 });
       row.units += l.qty; row.revenue += l.price * l.qty; e.units += l.qty;
@@ -3284,7 +3286,9 @@ function buildPeriods(mode) {
   for (const rf of refunds) {
     const e = get(rf.date);
     e.revenue -= rf.amount; e.refundTotal += rf.amount; e.refundCount++;
+    if (!isCashPayment(rf)) e.ewalletPaid -= rf.amount;
     for (const l of rf.lines) {
+      if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid -= l.price * l.qty;
       const k = lineKey({ id: l.id, barcode: l.barcode, name: l.name });
       const row = e.byItem[k] || (e.byItem[k] = { name: l.name, units: 0, revenue: 0, profit: 0 });
       row.units -= l.qty; row.revenue -= l.price * l.qty; e.units -= l.qty;
@@ -3361,7 +3365,7 @@ function renderSales() {
   } else {
     // Totals for the chosen week or month
     const grid = document.createElement("div"); grid.className = "stats";
-    for (const [label, value] of [["Revenue", money(r2(cur.revenue))], ["Cost of goods sold", money(r2(cur.cogs))],
+    for (const [label, value] of [["Revenue", money(r2(cur.revenue))], ["Custom sales (net)", money(r2(cur.customPaid))], ["E-wallet payments (net)", money(r2(cur.ewalletPaid))], ["Cost of goods sold", money(r2(cur.cogs))],
                                   ["Gross profit", money(r2(cur.profit))], ["Expenses", money(r2(cur.expenses))],
                                   ["Estimated net profit", money(r2(cur.net))], [cur.count + (cur.count === 1 ? " sale" : " sales"), cur.units + " products sold"]]) {
       const box = document.createElement("div"); box.className = "stat";
@@ -3371,6 +3375,7 @@ function renderSales() {
       box.append(small, strong); grid.appendChild(box);
     }
     $("stats").appendChild(grid);
+    const paymentNote = document.createElement("p"); paymentNote.className = "meta"; paymentNote.textContent = "Custom sales and e-wallet totals are after refunds. Custom sales paid by e-wallet appear in both totals; both are already included in revenue."; $("stats").appendChild(paymentNote);
     if (cur.noCost) {
       const note = document.createElement("p"); note.className = "meta"; note.style.margin = "0";
       note.textContent = "Profit leaves out sales made before supplier prices were saved.";
