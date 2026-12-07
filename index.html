@@ -771,7 +771,11 @@ function saveItems() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     return true;
   } catch (e) {
-    alert("Could not save. Your browser may be blocking storage.");
+    if (session && session.online && isOwner()) {
+      console.warn("Optional product browser cache unavailable", e);
+    } else {
+      alert("Could not save. Your browser may be blocking storage.");
+    }
     return false;
   }
 }
@@ -2158,7 +2162,7 @@ async function finishSale() {
         const remote = (await serverApi("/api/products")).products || [];
         const remoteIds = new Set(remote.map(it => String(it.id)));
         items = [...items.filter(it => !remoteIds.has(String(it.id))), ...remote.map(it => migrateItem({ ...it }))];
-        if (!saveItems()) showMsg("Sale saved on server, but refreshed products could not be cached on this device.");
+        saveItems(); // Optional browser cache; the server has already saved the sale.
       } catch (_) { showMsg("Sale saved on server. Refresh product stock after reconnecting."); }
       render();
       showReceipt(sale);
