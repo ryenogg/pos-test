@@ -1831,15 +1831,12 @@ async function refreshSharedSales() {
     const remote = (await serverApi("/api/sales")).sales || [];
     const remoteIds = new Set(remote.map(s => String(s.id)));
     const localOnly = sales.filter(s => !s.id || !remoteIds.has(String(s.id)));
-    if (!backupExcludedOwnerRecords("sales", localOnly)) return;
-    const merged = remote;
-    const previous = sales;
-    sales = merged;
-    if (!saveSales()) {
-      sales = previous;
-      throw new Error("Browser could not cache shared sales");
-    }
+    const archived = backupExcludedOwnerRecords("sales", localOnly);
+    sales = remote;
+    if (!archived) window.ownerSalesCacheBlocked = true;
+    // Online sales are displayed from server memory, not persisted to browser.
     renderSales();
+    renderDashboard();
   } catch (e) {
     console.warn("Shared sales refresh failed:", e);
   }
@@ -1871,9 +1868,17 @@ async function pollLiveSync() {
   try {
     const snapshot = await serverApi("/api/sync/snapshot");
     if (session !== ownerSession) return;
+    const remoteSales = snapshot.sales || [];
+    const saleIds = new Set(remoteSales.map(x => String(x.id)));
+    const excludedSales = sales.filter(x => !x.id || !saleIds.has(String(x.id)));
+    const archivedSales = backupExcludedOwnerRecords("sales", excludedSales);
+    sales = remoteSales;
+    if (!archivedSales) window.ownerSalesCacheBlocked = true;
+    renderSales(); renderDashboard();
     const remoteRefunds = (await serverApi("/api/refunds")).refunds || [];
     const ids = new Set(remoteRefunds.map(r => r.id));
     refunds = [...refunds.filter(r => !ids.has(r.id)), ...remoteRefunds];
+    renderSales(); renderDashboard();
     if (!$("refundsView").hidden && !refundSale) renderRefunds();
     const remoteProducts = snapshot.products || [];
     // Do not change products while an edit form is open. The next poll will retry.
@@ -1903,16 +1908,7 @@ async function pollLiveSync() {
         }
       }
     }
-    const remoteSales = snapshot.sales || [];
-    const saleIds = new Set(remoteSales.map(x => String(x.id)));
-    const excludedSales = sales.filter(x => !x.id || !saleIds.has(String(x.id)));
-    if (!backupExcludedOwnerRecords("sales", excludedSales)) return;
-    const nextSales = remoteSales;
-    if (JSON.stringify(sales) !== JSON.stringify(nextSales)) {
-      const previous = sales; sales = nextSales;
-      saveSales();
-      { renderSales(); if (!$("dashboardView").hidden) renderDashboard(); }
-    }
+
     const remoteExpenses = snapshot.expenses || [];
     const expenseIds = new Set(remoteExpenses.map(x => String(x.id)));
     const excludedExpenses = expenses.filter(x => !expenseIds.has(String(x.id)));
@@ -2155,7 +2151,8 @@ async function finishSale() {
       });
       const sale = result.sale;
       // Keep a local receipt copy, but the server is authoritative.
-      if (!sales.some(s => s.id === sale.id)) { sales.push(sale); saveSales(); }
+      if (!sales.some(s => s.id === sale.id)) sales.push(sale);
+      renderSales(); renderDashboard();
       window.pendingServerCheckout = null;
       try { localStorage.removeItem("pos_pending_checkout_v1"); } catch (_) {}
       cart = [];
@@ -3116,6 +3113,7 @@ function processRefund() {
         window.pendingRefund=null;
         refundSale=null; $("rfSearch").value=""; renderRefunds();
         $("rfMsg").textContent="Refund #"+pad4(rf.no)+" recorded: "+money(rf.amount)+". "+(restock?"Eligible stock restored.":"No stock returned.");
+        renderSales(); renderDashboard();
         await pollLiveSync();
       } catch(e){err("Refund not confirmed: "+e.message+". Check refund history before retrying.");}
       finally {window.refundSending=false;}
