@@ -460,6 +460,7 @@ input, select, textarea { min-width: 0; max-width: 100%; }
     <button id="modeDay" type="button" style="flex:1">Daily</button>
     <button id="modeWeek" type="button" style="flex:1">Weekly</button>
     <button id="modeMonth" type="button" class="primary" style="flex:1">Monthly</button>
+    <button id="modeYear" type="button" style="flex:1">Yearly</button>
   </div>
   <select id="periodSel" aria-label="Choose a period"></select>
   <div id="stats"></div>
@@ -3240,6 +3241,10 @@ function periodOf(date, mode) {
     return { key: dayKey(day), start: day, end: day, short: shortDay(day),
              label: day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) };
   }
+  if (mode === "year") {
+    const y = d.getFullYear();
+    return { key: String(y), start: new Date(y, 0, 1), end: new Date(y, 11, 31), label: String(y), short: String(y) };
+  }
   if (mode === "month") {
     return { key: d.getFullYear() + "-" + pad(d.getMonth() + 1),
              start: new Date(d.getFullYear(), d.getMonth(), 1), end: new Date(d.getFullYear(), d.getMonth() + 1, 0),
@@ -3315,7 +3320,7 @@ function buildPeriods(mode) {
 function renderChart(periods, cur, boxId = "chart", titleId = "chartTitle", mode = salesMode) {
   const box = $(boxId);
   const data = periods.slice(-12);                      // the latest 12 weeks or months
-  $(titleId).textContent = "Revenue and net profit (last " + data.length + ({ day: " days)", week: " weeks)", month: " months)" })[mode];
+  $(titleId).textContent = "Revenue and net profit (last " + data.length + ({ day: " days)", week: " weeks)", month: " months)", year: " years)" })[mode];
   const maxV = Math.max(1, ...data.map(p => Math.max(p.revenue, p.net)));
   const minV = Math.min(0, ...data.map(p => p.net));
   const W = Math.max(320, data.length * 64 + 56), H = 200, top = 12, bottom = 36, left = 48;
@@ -3345,6 +3350,7 @@ function renderSales() {
   $("modeDay").className = salesMode === "day" ? "primary" : "";
   $("modeWeek").className = salesMode === "week" ? "primary" : "";
   $("modeMonth").className = salesMode === "month" ? "primary" : "";
+  $("modeYear").className = salesMode === "year" ? "primary" : "";
 
   const periods = buildPeriods(salesMode);
   const sel = $("periodSel");
@@ -3684,6 +3690,7 @@ $("tabDrawer").onclick = () => showTab("drawer");
 $("payoutBtn").onclick = addPayout;
 $("closeShiftBtn").onclick = closeShift;
 $("modeMonth").onclick = () => { salesMode = "month"; salesPeriod = null; renderSales(); };
+$("modeYear").onclick = () => { salesMode = "year"; salesPeriod = null; renderSales(); };
 $("periodSel").onchange = () => { salesPeriod = $("periodSel").value; renderSales(); };
 $("printBtn").onclick = () => showTab("print");
 $("printBack").onclick = () => showTab("items");
