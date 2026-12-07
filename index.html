@@ -1937,6 +1937,7 @@ async function pollLiveSync() {
     renderSales(); renderDashboard();
     if (!$("refundsView").hidden && !refundSale) renderRefunds();
     if (Array.isArray(snapshot.adjustments) && !productSaveInProgress) adjustments = snapshot.adjustments;
+    if (!$("stockView").hidden && !document.activeElement?.closest("#stList") && !productSaveInProgress) renderStock();
     const remoteProducts = snapshot.products || [];
     // Do not change products while an edit form is open. The next poll will retry.
     if (!$("formDlg").open && !productSaveInProgress && generationAtStart === productChangeGeneration) {
@@ -3827,28 +3828,38 @@ function renderStock() {
   list.textContent = "";
   const shown = items.filter(i => !q || i.name.toLowerCase().includes(q) || (i.barcode || "").includes(q)).sort((a, b) => a.name.localeCompare(b.name));
   if (!shown.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "No products found."; list.appendChild(p); }
-  for (const it of shown) {
-    const card = document.createElement("div"); card.className = "item";
-    const top = document.createElement("div"); top.className = "item-top";
-    const name = document.createElement("span"); name.className = "name"; name.textContent = it.name;
-    const tot = document.createElement("span"); tot.className = "meta"; tot.textContent = "In the app: " + it.stock;
-    top.append(name, tot);
-    card.appendChild(top);
-    const rows = it.batches && it.batches.length
-      ? it.batches.map((b, i) => ({ key: it.id + ":" + i, label: niceDate(b.date) + (typeof b.cost === "number" ? " · cost " + money(b.cost) : ""), expected: b.qty }))
-      : [{ key: it.id + ":x", label: "No date set", expected: it.stock }];
-    for (const r of rows) {
-      const row = document.createElement("div"); row.className = "row"; row.style.cssText = "align-items:center;margin-top:8px";
-      const lab = document.createElement("span"); lab.style.flex = "1"; lab.textContent = r.label + " · expected " + r.expected;
-      const inp = document.createElement("input");
-      inp.type = "number"; inp.inputMode = "numeric"; inp.min = 0; inp.step = 1; inp.placeholder = "Counted";
-      inp.style.cssText = "width:100px;flex:none"; inp.value = stockCounts[r.key] ?? "";
-      inp.oninput = () => { if (!stockVersions[it.id]) stockVersions[it.id] = it.updated_at; stockCounts[r.key] = inp.value; };
-      row.append(lab, inp);
-      card.appendChild(row);
+  const summary = document.createElement("p"); summary.className = "meta"; list.appendChild(summary);
+  const wrap = document.createElement("div"); wrap.style.overflowX = "auto"; list.appendChild(wrap);
+  const table = document.createElement("table"); table.style.width = "100%";
+  table.innerHTML = "<thead><tr><th>Product</th><th>Expected</th><th>Counted</th><th>Difference</th></tr></thead>";
+  const body = document.createElement("tbody"); table.appendChild(body); wrap.appendChild(table);
+  function totals() {
+    let added=0, missing=0;
+    for (const it of items) {
+      const parts = it.batches?.length ? it.batches.map((b,i)=>({key:it.id+":"+i,expected:b.qty})) : [{key:it.id+":x",expected:it.stock}];
+      for (const p of parts) {
+        const raw=stockCounts[p.key]; if(raw===undefined || raw==="") continue;
+        const n=Number(raw); if(!Number.isSafeInteger(n)||n<0) continue;
+        const d=n-p.expected; added+=Math.max(0,d); missing+=Math.max(0,-d);
+      }
     }
-    list.appendChild(card);
+    summary.textContent="Total added: +"+added+" · Total missing: −"+missing;
   }
+  for (const it of shown) {
+    const rows = it.batches?.length ? it.batches.map((b,i)=>({key:it.id+":"+i,label:niceDate(b.date),expected:b.qty})) : [{key:it.id+":x",label:"",expected:it.stock}];
+    for (const r of rows) {
+      const row=document.createElement("tr");
+      const name=document.createElement("td"); name.textContent=it.name+(r.label?" · "+r.label:"");
+      const expected=document.createElement("td"); expected.textContent=r.expected;
+      const counted=document.createElement("td"), diff=document.createElement("td");
+      const inp=document.createElement("input"); inp.type="number"; inp.inputMode="numeric"; inp.min=0; inp.step=1; inp.placeholder="Counted"; inp.style.width="76px"; inp.value=stockCounts[r.key]??"";
+      inp.setAttribute("aria-label","Counted "+name.textContent);
+      function update(){ const n=Number(inp.value), d=n-r.expected; diff.textContent=inp.value===""?"—":!Number.isSafeInteger(n)||n<0?"Invalid":d>0?"+"+d:String(d); diff.className=d<0?"low":""; totals(); }
+      inp.oninput=()=>{if(!stockVersions[it.id]) stockVersions[it.id]=it.updated_at; stockCounts[r.key]=inp.value; update();};
+      counted.appendChild(inp); row.append(name,expected,counted,diff); body.appendChild(row); update();
+    }
+  }
+  totals();
 
   const hist = $("stHistory");
   hist.textContent = "";
@@ -3856,7 +3867,7 @@ function renderStock() {
   for (const a of [...adjustments].reverse().slice(0, 20)) {
     const row = document.createElement("div"); row.className = "mrow";
     const left = document.createElement("span");
-    left.textContent = a.name + (a.batchDate ? " · " + niceDate(a.batchDate) : "");
+    left.textContent = a.name + (a.batchDate ? " · " + niceDate(a.batchDate) : "") + " · " + a.expected + " → " + a.counted;
     const small = document.createElement("small");
     small.textContent = new Date(a.date).toLocaleString() + " · " + (a.type === "discard" ? "discarded" : "stock check") + " · " + a.by + (a.note ? " · " + a.note : "");
     left.appendChild(small);
