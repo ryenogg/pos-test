@@ -171,6 +171,38 @@
   #toast { bottom: 24px; }
   @media (prefers-reduced-motion: reduce) { #cartPanel { transition: none; } }
   @media print { #cartPanel, #toast { display: none !important; } body.has-cart { padding: 0 !important; } }
+
+/* Keep all views within the space left by the checkout rail. */
+body { overflow-x: clip; }
+body.has-cart { --cart-rail: 72px; padding-right: var(--cart-rail); }
+main, nav, #topbar { min-width: 0; width: 100%; }
+main { overflow-wrap: anywhere; }
+#cartPanel { z-index: 35; padding-top: env(safe-area-inset-top, 0px); }
+#cpBody { overflow-x: hidden; overflow-wrap: anywhere; }
+#cpHandle { flex-shrink: 0; }
+#pageTitle, .bar > *, .row > *, .actions > *, .form-actions > *,
+.item-top > *, .cart-top > *, .rline > *, .mrow > *, .srow > * { min-width: 0; }
+.bar, .actions, .form-actions, .qty { flex-wrap: wrap; }
+button, .big, .srow { white-space: normal; overflow-wrap: anywhere; }
+input, select, textarea { min-width: 0; max-width: 100%; }
+.item-top, .cart-top, .rline, .mrow, .srow, .total { align-items: baseline; gap: 8px; }
+.item-top > :first-child, .rline > :first-child, .mrow > :first-child, .srow > :first-child { flex: 1 1 0; overflow-wrap: anywhere; }
+.price, .rline > :last-child, .mrow > :last-child, .srow > :last-child, .total > :last-child { text-align: right; flex: 0 1 auto; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.stat { min-width: 0; overflow-wrap: anywhere; }
+.ptable { table-layout: fixed; overflow-wrap: anywhere; }
+.ptable th, .ptable td { padding: 6px 4px; }
+.checkout-product-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); }
+@media (max-width: 480px) {
+  body.has-cart main { padding: 12px 8px; }
+  body.has-cart .stats { grid-template-columns: minmax(0,1fr); }
+  body.has-cart .row { flex-wrap: wrap; }
+  body.has-cart .row > div { flex: 1 1 120px; }
+  .mrow, .srow, .item { padding: 8px; }
+  .stat strong { font-size: 1.05rem; }
+  .checkout-product-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,110px),1fr)); }
+}
+@media print { body.has-cart { padding-right: 0 !important; } }
 </style>
 <style>
 .checkout-product-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:10px; margin-top:8px; }
