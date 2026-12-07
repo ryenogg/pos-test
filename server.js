@@ -100,6 +100,18 @@ app.use(express.json({ limit: "10mb", strict: true }));
 const auth = authRouter(db);
 app.use("/api/auth", auth);
 app.use("/api/products", productsRouter(db, auth.requireOwner));
+db.exec("CREATE TABLE IF NOT EXISTS catalog_entries (kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(kind,id))");
+app.get("/api/catalog", auth.requireOwner, (_req,res) => {
+  const rows = db.prepare("SELECT kind,data FROM catalog_entries").all();
+  res.json({categories:rows.filter(r=>r.kind==="categories").map(r=>JSON.parse(r.data)), suppliers:rows.filter(r=>r.kind==="suppliers").map(r=>JSON.parse(r.data))});
+});
+app.post("/api/catalog", auth.requireOwner, (req,res) => {
+  const {kind, entries} = req.body || {};
+  if (!["categories","suppliers"].includes(kind) || !Array.isArray(entries) || entries.some(e=>!e || typeof e.id!=="string" || typeof e.name!=="string")) return res.status(400).json({error:"Invalid catalog entries"});
+  const put=db.prepare("INSERT INTO catalog_entries(kind,id,data) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data");
+  db.transaction(()=>{for(const e of entries) put.run(kind,e.id,JSON.stringify(e));})();
+  res.json({ok:true});
+});
 app.use("/api/expenses", expensesRouter(db, auth.requireOwner));
 app.use("/api/sales", salesRouter(db, auth.requireOwner));
 app.use("/api/migrate", migrationRouter(db, auth.requireOwner));
