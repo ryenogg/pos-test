@@ -926,6 +926,15 @@ function saveCatalog(kind, data, key) {
   }).catch(e => { alert("Server catalog save failed: " + e.message); }).finally(()=>{catalogPending--;});
   return true;
 }
+async function importLegacyCatalog() {
+  if (!session?.online || !isOwner()) return;
+  const local = {categories:loadList(CATS_KEY),suppliers:loadList(SUPS_KEY)};
+  if (!confirm("Import browser categories and suppliers into the shared server? Existing server entries will not be overwritten.")) return;
+  try {
+    for (const kind of ["categories","suppliers"]) await serverApi("/api/catalog",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,entries:local[kind],removed:[],importOnly:true})});
+    $("mgrDlg").close(); await pollLiveSync(); render();
+  } catch(e) { alert("Catalog import failed: "+e.message); }
+}
 function saveCategories() { return saveCatalog("categories",categories,CATS_KEY); }
 function saveSuppliers() { return saveCatalog("suppliers",suppliers,SUPS_KEY); }
 const normName = (t) => String(t).trim().replace(/\s+/g, " ");
@@ -1937,7 +1946,7 @@ async function pollLiveSync() {
     renderSales(); renderDashboard();
     if (!$("refundsView").hidden && !refundSale) renderRefunds();
     if (Array.isArray(snapshot.adjustments) && !productSaveInProgress) adjustments = snapshot.adjustments;
-    if (!$("stockView").hidden && !document.activeElement?.closest("#stList") && !productSaveInProgress) renderStock();
+    
     const remoteProducts = snapshot.products || [];
     // Do not change products while an edit form is open. The next poll will retry.
     if (!$("formDlg").open && !productSaveInProgress && generationAtStart === productChangeGeneration) {
@@ -1967,6 +1976,7 @@ async function pollLiveSync() {
       }
     }
 
+    if (!$("stockView").hidden && !document.activeElement?.closest("#stList") && !productSaveInProgress) renderStock();
     const remoteExpenses = snapshot.expenses || [];
     const expenseIds = new Set(remoteExpenses.map(x => String(x.id)));
     const excludedExpenses = expenses.filter(x => !expenseIds.has(String(x.id)));
@@ -3768,6 +3778,7 @@ function renderManager() {
   $("mgrNew").placeholder = isCat ? "New category name" : "New supplier name";
   const list = $("mgrList");
   list.textContent = "";
+  if (session?.online && isOwner()) list.appendChild(button("Import existing browser categories and suppliers", importLegacyCatalog));
   const data = isCat ? categories : suppliers;
   if (!data.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = isCat ? "No categories yet." : "No suppliers yet. They are added when you record a supplier price."; list.appendChild(p); }
   for (const x of [...data].sort((a, b) => a.name.localeCompare(b.name))) {
