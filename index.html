@@ -237,6 +237,10 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   }
 }
 
+
+#netDot { font-size: 1.1rem; flex: 0 0 auto; line-height: 1; }
+#netDot.sync-ok { color: #16a34a; }
+#netDot.sync-off { color: #dc2626; }
 </style>
 <style>
 .checkout-product-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:10px; margin-top:8px; }
@@ -252,7 +256,7 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   <button id="menuBtn" type="button" aria-label="Open menu" aria-expanded="false">☰</button>
   <button id="homeBtn" type="button" aria-label="Home">⌂</button>
   <strong id="pageTitle"></strong>
-  <span id="netDot" class="net" title="">●</span>
+  <span id="netDot" class="net" role="status" title="">●</span>
 </div>
 
 <div id="menuBackdrop" hidden></div>
@@ -1946,18 +1950,14 @@ let productSaveInProgress = false;
 let productChangeGeneration = 0;
 let liveSyncBusy = false;
 let liveSyncLastError = "";
+let syncIndicatorSession = null;
+let syncIndicatorOK = false;
+let syncIndicatorMessage = "Waiting for shared sync";
 function liveSyncStatus(message, warning = false) {
-  let el = document.getElementById("liveSyncStatus");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "liveSyncStatus";
-    el.setAttribute("role", "status");
-    el.style.cssText = "position:fixed;bottom:8px;left:8px;z-index:90;padding:5px 10px;border-radius:8px;font-size:12px;background:#173b35;color:white;max-width:75vw";
-    document.body.appendChild(el);
-  }
-  el.hidden = !session || !session.online || !isOwner();
-  el.style.background = warning ? "#963b22" : "#173b35";
-  el.textContent = message;
+  syncIndicatorSession = session;
+  syncIndicatorOK = !warning;
+  syncIndicatorMessage = message;
+  updateNetDot();
 }
 async function pollLiveSync() {
   if (liveSyncBusy || !session || !session.online || !isOwner() || document.hidden) return;
@@ -3661,6 +3661,7 @@ function showTab(name) {
     else if (!isOwner() && name !== "checkout" && name !== "drawer" && !(name === "refunds" && canRefund())) name = "checkout";
     if (session) applyRole();     // permissions can change while someone is logged in
   }
+  updateNetDot();
   $("homeView").hidden = name !== "home";
   $("topbar").hidden = name === "home";
   setPanelOpen(false);
@@ -4151,9 +4152,18 @@ function updateNetStatus() {
     $(id).classList.toggle("off", !navigator.onLine);
   }
 }
-function updateNetDot() { $("netDot").className = "net" + (navigator.onLine ? "" : " off"); $("netDot").title = netText(); }
+function updateNetDot() {
+  const shared = !!(session && session.online && isOwner());
+  const connected = navigator.onLine && (shared ? syncIndicatorSession === session && syncIndicatorOK : false);
+  const message = !navigator.onLine ? "Offline" : shared ? (syncIndicatorSession === session ? syncIndicatorMessage : "Waiting for shared sync") : "Shared sync not active";
+  const dot = $("netDot");
+  dot.className = "net " + (connected ? "sync-ok" : "sync-off");
+  dot.title = message;
+  dot.setAttribute("aria-label", message);
+}
+
 window.addEventListener("online", updateNetDot);
-window.addEventListener("offline", updateNetDot);
+window.addEventListener("offline", () => { syncIndicatorOK = false; syncIndicatorMessage = "Offline · waiting for shared sync"; updateNetDot(); });
 updateNetDot();
 window.addEventListener("online", updateNetStatus);
 window.addEventListener("offline", updateNetStatus);
