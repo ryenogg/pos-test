@@ -3602,10 +3602,10 @@ function showTab(name) {
   }
   $("homeView").hidden = name !== "home";
   $("topbar").hidden = name === "home";
-  if (name !== "checkout" || $("checkoutView").hidden) setPanelOpen(false);
-  $("cartPanel").hidden = name !== "checkout";
-  document.body.classList.toggle("has-cart", name === "checkout");
-  if (name === "checkout") renderCart();
+  setPanelOpen(false);
+  $("cartPanel").hidden = name === "home";
+  document.body.classList.toggle("has-cart", name !== "home");
+  if (name !== "home") renderCart();
   closeMenu();
   const titles = { dashboard: "Home", alerts: "Stock alerts", items: "Products", stock: "Stock check", checkout: "Checkout", refunds: "Refunds", sales: "Sales",
                    expenses: "Expenses", staff: "Cashier", drawer: "Drawer", print: "Price list" };
