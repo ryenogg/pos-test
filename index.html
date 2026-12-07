@@ -910,6 +910,7 @@ let categories = loadList(CATS_KEY);     // [{ id, name }]
 let suppliers = loadList(SUPS_KEY);      // [{ id, name, active }]
 let catalogBaseline = {categories:[],suppliers:[]};
 let catalogPending = 0;
+let catalogError = null;
 let catalogQueue = Promise.resolve();
 function saveCatalog(kind, data, key) {
   if (!session || !session.online || !isOwner()) {
@@ -923,7 +924,7 @@ function saveCatalog(kind, data, key) {
   catalogPending++;
   catalogQueue = catalogQueue.then(async () => {
     await serverApi("/api/catalog",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,entries,removed})});
-  }).catch(e => { alert("Server catalog save failed: " + e.message); }).finally(()=>{catalogPending--;});
+  }).catch(e => { catalogError = e; alert("Server catalog save failed: " + e.message); }).finally(()=>{catalogPending--;});
   return true;
 }
 async function importLegacyCatalog() {
@@ -1476,6 +1477,8 @@ async function submitForm() {
     const saveButton = $("formDlg").querySelector('button[onclick*="submitForm"]');
     if (saveButton) saveButton.disabled = true;
     try {
+      await catalogQueue;
+      if (catalogError) { const error = catalogError; catalogError = null; throw error; }
       const result = await serverApi("/api/products", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(serverProductPayload(proposed))
@@ -1491,7 +1494,7 @@ async function submitForm() {
   }
   if (old) Object.assign(old, proposed);
   else items.push(proposed);
-  if (!saveItems()) {
+  if (!saveItems() && !(session && session.online && isOwner())) {
     items = JSON.parse(beforeProducts);
     return fail(session && session.online && isOwner()
       ? "Saved on the server, but this browser could not cache it. Log in again to refresh."
@@ -3921,7 +3924,7 @@ function saveStockCheck() {
       try {
         const result = await serverApi("/api/stock-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({changes:[...grouped.values()],note})});
         adjustments = result.history; stockCounts = {}; stockVersions = {}; $("stNote").value = "";
-        items = (await serverApi("/api/products")).products; render(); renderStock(); msg("Stock check saved on server.");
+        items = (await serverApi("/api/products")).products.map(migrateItem); render(); renderStock(); msg("Stock check saved on server.");
       } catch(e) { msg(e.message); } finally { productSaveInProgress = false; }
       return;
     }
