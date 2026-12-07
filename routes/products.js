@@ -20,6 +20,9 @@ module.exports = function productsRouter(db, requireOwner) {
     }
     const now = new Date().toISOString();
     try {
+      const normalize = value => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+      const duplicate = db.prepare("SELECT id,name FROM products WHERE id<>?").all(p.id.trim()).find(row => normalize(row.name) === normalize(name));
+      if (duplicate) return res.status(409).json({ok:false,error:"A product with this name already exists: " + duplicate.name});
       const current = db.prepare("SELECT updated_at FROM products WHERE id=?").get(p.id.trim());
       if (current && (!p.expectedUpdatedAt || p.expectedUpdatedAt !== current.updated_at))
         return res.status(409).json({ ok: false, error: "Product changed on server. Refresh inventory before editing.", updated_at: current.updated_at });
