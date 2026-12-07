@@ -1404,7 +1404,7 @@ function openForm(id) {
 }
 
 async function submitForm() {
-  const name = $("fName").value.trim();
+  const name = $("fName").value.trim().replace(/\s+/g, " ").replace(/(^|\s)(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase());
   const barcode = $("fBarcode").value.trim();
   let price = parseFloat($("fPrice").value);
   const cost = parseFloat($("fCost").value);
