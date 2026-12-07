@@ -33,7 +33,7 @@
   html { scroll-padding-top: env(safe-area-inset-top, 0px); }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  main { max-width: 1440px; margin: 0 auto; padding: 16px; }
   h1 { font-size: 1.5rem; margin: 0 0 4px; }
   .sub { color: var(--muted); margin: 0 0 16px; }
   .bar { display: flex; gap: 8px; margin-bottom: 12px; }
@@ -68,7 +68,7 @@
   .error { color: var(--danger); min-height: 1.2em; margin: 8px 0 0; font-size: .9rem; }
   video { width: 100%; border-radius: 8px; background: #000; max-height: 50vh; }
   /* ---------- TABS + CHECKOUT ---------- */
-  nav { display: flex; gap: 8px; max-width: 640px; margin: 0 auto; padding: 12px 16px 0; }
+  nav { display: flex; gap: 8px; max-width: 1440px; margin: 0 auto; padding: 12px 16px 0; }
   nav button { flex: 1; }
   nav button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
   [hidden] { display: none !important; }
@@ -125,7 +125,7 @@
   nav button { padding: 10px 2px; font-size: .8rem; }
   nav { gap: 6px; overflow-x: auto; }
   nav button { flex: 1 0 auto; padding: 10px 14px; font-size: 1rem; }
-  #topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; max-width: 640px; margin: 0 auto; padding: 12px 16px 0; }
+  #topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; max-width: 1440px; margin: 0 auto; padding: 12px 16px 0; }
   #topbar button { padding: 6px 12px; }
   .big { width: 100%; padding: 18px 16px; margin-bottom: 10px; text-align: left; font-size: 1.1rem; font-weight: 600; }
   .big small { display: block; font-weight: 400; opacity: .85; margin-top: 2px; font-size: .9rem; }
@@ -224,7 +224,7 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 <div id="menuBackdrop" hidden></div>
 <aside id="sideMenu" aria-label="Menu">
   <div style="padding:4px 12px 10px"><strong id="who"></strong><div id="netTop" class="net"></div><div id="verMenu" class="net"></div></div>
-  <button id="tabHome" type="button" class="mi">Home</button>
+  <button id="tabHome" type="button" class="mi">Dashboard</button>
   <button id="tabItems" type="button" class="mi">Products</button>
   <button id="tabStock" type="button" class="mi">Stock check</button>
   <button id="tabCheckout" type="button" class="mi">Checkout</button>
@@ -1383,6 +1383,9 @@ async function submitForm() {
 
   // Required: name, selling price, supplier cost. Everything else is optional.
   if (!name) return fail("Enter a name for the product.");
+  const normalizeName = value => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  const duplicateName = items.find(i => i.id !== editingId && normalizeName(i.name) === normalizeName(name));
+  if (duplicateName) return fail("Product already exists: " + duplicateName.name + ". Edit the existing product instead.");
   if (isNaN(cost) || cost < 0) return fail("Enter the supplier cost per unit (0 or more).");
   const mkRaw = $("fMarkup").value.trim();
   let markup;
@@ -2567,7 +2570,7 @@ async function doSetup() {
   for (const id of ["suPw", "suPw2", "suPin", "suPin2"]) $(id).value = "";
   err("");
   session = { role: "owner" };
-  loadCart(); applyRole(); showTab("dashboard");
+  loadCart(); applyRole(); showTab("checkout");
 }
 
 function setOwnerMode(m) {
@@ -2591,7 +2594,7 @@ async function doOwnerLogin() {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) return msg(d.error || "Owner login failed.");
       session = { role: "owner", online: true };
-      msg(""); loadCart(); applyRole(); showTab("dashboard");
+      msg(""); loadCart(); applyRole(); showTab("checkout");
       void syncProductsAfterLogin();
       void refreshSharedExpenses();
       void refreshSharedSales();
@@ -2613,7 +2616,7 @@ async function doOwnerLogin() {
   }
   failCount = 0; msg("");
   session = { role: "owner" };
-  loadCart(); applyRole(); showTab("dashboard");
+  loadCart(); applyRole(); showTab("checkout");
 }
 
 // ----- cashier: pick a registered profile, take a selfie, enter opening cash -----
@@ -3709,7 +3712,7 @@ $("menuBtn").onclick = () => ($("sideMenu").classList.contains("open") ? closeMe
 $("menuBackdrop").onclick = closeMenu;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 $("homeBtn").onclick = goHome;
-$("tabHome").onclick = goHome;
+$("tabHome").onclick = () => showTab("dashboard");
 $("dashDay").onclick = () => { dashMode = "day"; renderDashboard(); };
 $("dashWeek").onclick = () => { dashMode = "week"; renderDashboard(); };
 $("dashMonth").onclick = () => { dashMode = "month"; renderDashboard(); };
@@ -4007,7 +4010,7 @@ function renderAlerts() {
 /* ---- Side menu ---- */
 function openMenu() { $("sideMenu").classList.add("open"); $("menuBackdrop").hidden = false; $("menuBtn").setAttribute("aria-expanded", "true"); }
 function closeMenu() { $("sideMenu").classList.remove("open"); $("menuBackdrop").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false"); }
-function goHome() { showTab(isOwner() ? "dashboard" : "checkout"); }
+function goHome() { showTab("checkout"); }
 
 /* ---- Offline and install support ---- */
 const APP_VERSION = "8";     // change this number when you upload a new copy, so you can tell which one is running
