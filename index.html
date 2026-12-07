@@ -791,8 +791,29 @@ async function serverApi(path, options = {}) {
   if (!r.ok) throw new Error(d.error || ("Server request failed (" + r.status + ")"));
   return d;
 }
+async function syncCatalog() {
+  if (!session || !session.online) return;
+  const remote = await serverApi("/api/catalog");
+  for (const [kind, local] of [["categories",categories],["suppliers",suppliers]]) {
+    const byId = new Map((remote[kind] || []).map(e=>[e.id,e]));
+    const missing = local.filter(e=>!byId.has(e.id));
+    if (missing.length) await uploadCatalog(kind,missing);
+    for (const e of missing) byId.set(e.id,e);
+    const merged = [...byId.values()].filter(e=>!e.deleted);
+    if (kind === "categories") { categories = merged; localStorage.setItem(CATS_KEY,JSON.stringify(merged)); }
+    else { suppliers = merged; localStorage.setItem(SUPS_KEY,JSON.stringify(merged)); }
+  }
+}
+async function uploadCatalog(kind, entries) {
+  if (!session || !session.online) return;
+  await serverApi("/api/catalog",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,entries})});
+}
+function queueCatalog(kind, entries) {
+  void uploadCatalog(kind,entries).catch(e=>alert("Catalog saved locally but server sync failed: "+e.message));
+}
 async function syncProductsAfterLogin() {
   if (!session || !session.online) return;
+  try { await syncCatalog(); } catch(e) { alert("Catalog sync failed: "+e.message); }
   const localCount = items.length;
   let remote;
   try { remote = (await serverApi("/api/products")).products || []; }
@@ -804,6 +825,17 @@ async function syncProductsAfterLogin() {
   const localOnly = items.filter(it => !remoteById.has(String(it.id)));
   const remoteOnly = remote.filter(it => !localById.has(String(it.id)) && !pendingDeleteSet.has(String(it.id)));
   const shared = items.length - localOnly.length;
+  for (const it of items) {
+    const remoteItem = remoteById.get(String(it.id));
+    if (!remoteItem) continue;
+    for (const key of ["supplierPrices","priceHistory"]) {
+      const records = new Map();
+      for (const record of [...(it[key] || []), ...(remoteItem[key] || [])]) records.set(record.id || JSON.stringify(record),record);
+      it[key] = [...records.values()].sort((a,b)=>String(a.recordedAt || a.date || "").localeCompare(String(b.recordedAt || b.date || "")));
+    }
+    if (!it.categoryId && remoteItem.categoryId && categories.some(c=>c.id===remoteItem.categoryId)) it.categoryId=remoteItem.categoryId;
+  }
+  if (shared) saveItems();
   const summary = "Product sync will safely merge the two lists.\n\n" +
     "Products on this device: " + localCount + "\nProducts on server: " + remote.length +
     "\nNew server products to add here: " + remoteOnly.length +
@@ -884,8 +916,8 @@ const CATS_KEY = "pos_categories_v1", SUPS_KEY = "pos_suppliers_v1";
 function loadList(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; } }
 let categories = loadList(CATS_KEY);     // [{ id, name }]
 let suppliers = loadList(SUPS_KEY);      // [{ id, name, active }]
-function saveCategories() { try { localStorage.setItem(CATS_KEY, JSON.stringify(categories)); return true; } catch (e) { return false; } }
-function saveSuppliers() { try { localStorage.setItem(SUPS_KEY, JSON.stringify(suppliers)); return true; } catch (e) { return false; } }
+function saveCategories() { try { localStorage.setItem(CATS_KEY, JSON.stringify(categories)); queueCatalog("categories",categories); return true; } catch (e) { return false; } }
+function saveSuppliers() { try { localStorage.setItem(SUPS_KEY, JSON.stringify(suppliers)); queueCatalog("suppliers",suppliers); return true; } catch (e) { return false; } }
 const normName = (t) => String(t).trim().replace(/\s+/g, " ");
 const sameName = (a, b) => normName(a).toLowerCase() === normName(b).toLowerCase();
 const supplierByName = (name) => suppliers.find(x => sameName(x.name, name)) || null;
@@ -3429,7 +3461,7 @@ function renderManager() {
     if (isCat) {
       const del = button("Delete", () => askConfirm("Delete the category “" + x.name + "”? Its products become uncategorized.", "Delete", () => {
         items.forEach(i => { if (i.categoryId === x.id) i.categoryId = null; });
-        categories = categories.filter(c => c !== x); saveCategories(); saveItems(); render(); renderManager();
+        categories = categories.filter(c => c !== x); saveCategories(); queueCatalog("categories",[{...x,deleted:true}]); saveItems(); render(); renderManager();
       }));
       del.className = "danger"; actions.appendChild(del);
     } else {
