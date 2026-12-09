@@ -1,4 +1,5 @@
 const express = require("express");
+const {productMeasure}=require("../lib/quantity");
 module.exports = function productsRouter(db, requireOwner) {
   const router = express.Router();
   const isMoney = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100000000;
@@ -23,9 +24,25 @@ module.exports = function productsRouter(db, requireOwner) {
       const normalize = value => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
       const duplicate = db.prepare("SELECT id,name FROM products WHERE id<>?").all(p.id.trim()).find(row => normalize(row.name) === normalize(name));
       if (duplicate) return res.status(409).json({ok:false,error:"A product with this name already exists: " + duplicate.name});
-      const current = db.prepare("SELECT updated_at FROM products WHERE id=?").get(p.id.trim());
+      const current = db.prepare("SELECT updated_at, metadata_json, stock FROM products WHERE id=?").get(p.id.trim());
       if (current && (!p.expectedUpdatedAt || p.expectedUpdatedAt !== current.updated_at))
         return res.status(409).json({ ok: false, error: "Product changed on server. Refresh inventory before editing.", updated_at: current.updated_at });
+      let measure;
+      try {
+        measure=productMeasure(p.metadata || {});
+        if(current){
+          const previous=productMeasure(JSON.parse(current.metadata_json || "{}"));
+          if(previous.dimension!==measure.dimension && (current.stock>0 || db.prepare("SELECT 1 FROM sale_items WHERE product_id=? LIMIT 1").get(p.id.trim())))
+            throw new Error("Cannot change measurement dimension of a product with stock or sales history");
+        }
+        if(measure.unit!=="pc" || measure.options.length>1){
+          const batches=p.batches || [];
+          if(batches.some(b=>!b || !isStock(b.qty))) throw new Error("Invalid base-unit batch quantity");
+          if(batches.length && batches.reduce((sum,b)=>sum+b.qty,0)!==(p.stock??0)) throw new Error("Batch quantities must match stock");
+          // Until checkout and refund routes support measured products, reject activation.
+          throw new Error("Measured products and alternate selling units are not enabled yet");
+        }
+      } catch(e){return res.status(400).json({ok:false,error:e.message});}
       db.prepare(`INSERT INTO products (id, barcode, name, price, cost, stock, batches_json, metadata_json, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET barcode=excluded.barcode, name=excluded.name, price=excluded.price, cost=excluded.cost, stock=excluded.stock, batches_json=excluded.batches_json, metadata_json=excluded.metadata_json, updated_at=excluded.updated_at`)
