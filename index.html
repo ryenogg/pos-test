@@ -497,6 +497,10 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   </details>
 
   <details class="sect" open id="secInv"><summary>Inventory</summary>
+    <label for="fMeasure">Measurement unit (development preview)</label>
+    <select id="fMeasure" disabled><option value="pc">Piece</option><option value="kg">Kilogram</option><option value="g">Gram</option><option value="L">Liter</option><option value="mL">Milliliter</option><option value="m">Meter</option><option value="mm">Millimeter</option></select>
+    <p class="meta">Measurement editing will be enabled after cart, stock and reporting integration.</p>
+    <div id="fSellingUnits"></div>
     <label for="fReorder">Reorder level (optional)</label>
     <input id="fReorder" type="number" inputmode="numeric" min="0" step="1">
     <label>Stock by expiration date (the date is optional)</label>
@@ -1247,6 +1251,15 @@ let formCostSource = null;   // the supplier record whose cost is being used, or
 
 // Puts a product's details into the form boxes (or empties them when given nothing)
 function fillForm(it) {
+  $("fMeasure").value = it?.measureUnit || "pc";
+  const selling = $("fSellingUnits");
+  selling.textContent = "";
+  for (const u of it?.sellingUnits || []) {
+    const p = document.createElement("p");
+    p.className = "meta";
+    p.textContent = u.label + " · " + u.basePerUnit + " base units · " + money(u.priceCents / 100);
+    selling.appendChild(p);
+  }
   $("fName").value = it ? it.name : "";
   $("fBarcode").value = it ? it.barcode : "";
   $("fDesc").value = it && it.description ? it.description : "";
