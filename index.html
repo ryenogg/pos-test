@@ -1843,25 +1843,64 @@ function lineMax(line) {
 }
 
 // date: undefined = not decided yet, null = "just use the earliest", or "2026-11-30" = the date the cashier picked
-function addItem(item, date) {
+function sellingOptions(item) {
+  const unit=item.measureUnit || "pc";
+  return [{id:"base",label:unit,basePerUnit:["kg","L","m"].includes(unit)?1000:1,priceCents:Math.round(item.price*100)},...(item.sellingUnits||[])];
+}
+function cartOption(item,line) {
+  return sellingOptions(item).find(u=>u.id===(line.unitId||"base"));
+}
+function cartLineAmount(item,line) {
+  const u=cartOption(item,line);
+  return u ? Math.round(u.priceCents*line.qty/u.basePerUnit)/100 : 0;
+}
+function chooseMeasuredQuantity(item,date) {
+  if(!session?.online || !isOwner()) return showMsg("Measured products require shared server checkout.");
+  const dlg=document.createElement("dialog");
+  const title=document.createElement("h2");title.textContent=item.name;
+  const sel=document.createElement("select");
+  const options=sellingOptions(item);
+  for(const u of options){const o=document.createElement("option");o.value=u.id;o.textContent=u.label+" · "+money(u.priceCents/100);sel.appendChild(o);}
+  const mode=document.createElement("select");
+  for(const [v,label] of [["qty","By quantity"],["amount","By amount"]]){const o=document.createElement("option");o.value=v;o.textContent=label;mode.appendChild(o);}
+  const input=document.createElement("input");input.type="number";input.min="0";input.step="any";input.inputMode="decimal";input.value="1";
+  const summary=document.createElement("p");
+  const shortcuts=document.createElement("div");shortcuts.className="row";
+  for(const n of [.25,.5,.75,1])shortcuts.appendChild(button(String(n),()=>{mode.value="qty";input.value=String(n);refresh();}));
+  function selection(){
+    const u=options.find(x=>x.id===sel.value);
+    const raw=Number(input.value);
+    const q=mode.value==="amount"?raw*100*u.basePerUnit/u.priceCents:raw*u.basePerUnit;
+    return {u,q:Math.round(q),valid:Number.isFinite(q)&&q>0&&(mode.value==="amount"||Math.abs(q-Math.round(q))<1e-7)};
+  }
+  function refresh(){const {u,q,valid}=selection();summary.textContent=valid?q/u.basePerUnit+" "+u.label+" · "+money(Math.round(u.priceCents*q/u.basePerUnit)/100):"Enter a valid quantity";}
+  const add=button("Add to cart",()=>{const {u,q,valid}=selection();if(!valid||!Number.isSafeInteger(q)||q<=0||q+inCart(item.id)>item.stock){summary.textContent="Invalid quantity or insufficient stock";return;}dlg.close();addItem(item,date,q,u.id);});
+  add.className="primary";
+  dlg.append(title,sel,mode,input,shortcuts,summary,add,button("Cancel",()=>dlg.close()));
+  sel.onchange=mode.onchange=input.oninput=refresh;
+  dlg.addEventListener("close",()=>dlg.remove(),{once:true});document.body.appendChild(dlg);refresh();dlg.showModal();
+}
+function addItem(item, date, quantity, unitId="base") {
+  if(quantity===undefined && (item.measureUnit && item.measureUnit!=="pc" || item.sellingUnits?.length)) {chooseMeasuredQuantity(item,date);return false;}
+  quantity=quantity??1;
   if ($("dateDlg").open) return false;                       // still waiting for a date to be chosen
-  if (inCart(item.id) + 1 > item.stock) { showMsg("Only " + item.stock + " of “" + item.name + "” in stock."); return false; }
+  if (inCart(item.id) + quantity > item.stock) { showMsg("Only " + item.stock + " of “" + item.name + "” in stock."); return false; }
 
   if (date === undefined && item.askDate) {
     // the dates that still have stock after what is already in the cart
     const have = {};
     for (const b of item.batches || []) have[b.date || "none"] = (have[b.date || "none"] || 0) + b.qty;
     const options = Object.keys(have).sort().map(d => ({ date: d, left: have[d] - cartQty(item.id, d) })).filter(o => o.left > 0);
-    if (options.length > 1) { askExpiry(item, options); return false; }
+    if (options.length > 1) { askExpiry(item, options, quantity, unitId); return false; }
     date = options.length === 1 ? options[0].date : null;     // only one date to choose from: no need to ask
   }
   date = date || null;
   if (date) {
     const have = (item.batches || []).filter(b => (b.date || "none") === date).reduce((t, b) => t + b.qty, 0);
-    if (cartQty(item.id, date) + 1 > have) { showMsg("Only " + have + " of “" + item.name + "” with that date in stock."); return false; }
+    if (cartQty(item.id, date) + quantity > have) { showMsg("Only " + have + " of “" + item.name + "” with that date in stock."); return false; }
   }
-  const line = cart.find(l => l.id === item.id && (l.date || null) === date);
-  if (line) line.qty++; else cart.push(date ? { id: item.id, qty: 1, date } : { id: item.id, qty: 1 });
+  const line = cart.find(l => l.id === item.id && (l.date || null) === date && (l.unitId || "base") === unitId);
+  if (line) line.qty+=quantity; else cart.push({id:item.id,qty:quantity,...(date?{date}:{}),...(unitId!=="base"?{unitId}:{})});
   lastAddedId = item.id + (date || "");                      // renderCart will scroll to this row
   renderCart();
   toast("Added: " + item.name + (date ? " (" + niceDate(date) + ")" : ""));
@@ -1869,15 +1908,15 @@ function addItem(item, date) {
   return true;
 }
 
-function askExpiry(item, options) {
+function askExpiry(item, options, quantity=1, unitId="base") {
   $("dateSub").textContent = item.name + ": check the date printed on the package.";
   const box = $("dateBtns");
   box.textContent = "";
   for (const o of options) {
     box.appendChild(button(niceDate(o.date) + "   (×" + o.left + " left)" + (daysUntil(o.date) < 0 ? " · expired" : ""),
-      () => { $("dateDlg").close(); addItem(item, o.date); }));
+      () => { $("dateDlg").close(); addItem(item, o.date, quantity, unitId); }));
   }
-  $("dateSkip").onclick = () => { $("dateDlg").close(); addItem(item, null); };
+  $("dateSkip").onclick = () => { $("dateDlg").close(); addItem(item, null, quantity, unitId); };
   $("dateDlg").showModal();
 }
 
@@ -1912,21 +1951,23 @@ function renderCart() {
 
   cart.forEach((line, n) => {          // n starts at 0, so the row number is n + 1
     const item = line.custom ? line : items.find(i => i.id === line.id);
-    total += item.price * line.qty; units += line.qty;
+    const option=cartOption(item,line);
+    const lineAmount=cartLineAmount(item,line);
+    total += lineAmount; units += option?.basePerUnit===1 && !line.unitId ? line.qty : 1;
 
     const row = document.createElement("div"); row.className = "cart-row"; row.dataset.id = line.id + (line.date || "");
     const top = document.createElement("div"); top.className = "cart-top";
     const num = document.createElement("span"); num.className = "num"; num.textContent = (n + 1) + ".";
     const name = document.createElement("span"); name.className = "name"; name.textContent = item.name + (line.custom ? " · Custom sale" : line.date ? " · exp. " + niceDate(line.date) : "");
-    const sum = document.createElement("span"); sum.className = "price"; sum.textContent = money(item.price * line.qty);
+    const sum = document.createElement("span"); sum.className = "price"; sum.textContent = money(lineAmount);
     top.append(num, name, sum);
 
-    const unit = document.createElement("div"); unit.className = "meta"; unit.textContent = money(item.price) + " each";
+    const unit = document.createElement("div"); unit.className = "meta"; unit.textContent = option ? money(option.priceCents/100) + " / " + option.label : "Unavailable unit";
 
     const qty = document.createElement("div"); qty.className = "qty";
     const input = document.createElement("input");
-    input.type = "number"; input.inputMode = "numeric"; input.min = 1; input.value = line.qty;
-    input.onchange = () => setQty(line, parseInt(input.value, 10));
+    input.type = "number"; input.inputMode = "numeric"; input.min = 1/(option?.basePerUnit||1); input.step=input.min; input.inputMode="decimal"; input.value = line.qty/(option?.basePerUnit||1);
+    input.onchange = () => setQty(line, Math.round(Number(input.value)*(option?.basePerUnit||1)));
     const sp = document.createElement("span"); sp.className = "sp";
     const del = button("Remove", () => removeLine(line)); del.className = "danger";
     qty.append(button("−", () => setQty(line, line.qty - 1)), input,
@@ -2321,7 +2362,7 @@ async function finishSale() {
     if (!window.pendingServerCheckout) window.pendingServerCheckout = {
       id: crypto.randomUUID(), fingerprint, method: payMethod, received, reference, payNote,
       lines: cart.map(l => { const product = l.custom ? l : items.find(it => String(it.id) === String(l.id)); return { id: String(l.id), name: product?.name, price: product?.price,
-        qty: l.qty, custom: !!l.custom, expiry: l.date || null }; })
+        qty: l.qty, unitId:l.unitId || "base", custom: !!l.custom, expiry: l.date || null }; })
     };
     const request = window.pendingServerCheckout;
     if (request.fingerprint !== fingerprint) return showMsg("Earlier checkout unresolved. Check server sales before continuing.");
