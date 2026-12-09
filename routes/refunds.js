@@ -1,4 +1,5 @@
 const express = require("express");
+const {refundCents}=require("../lib/quantity");
 
 // Additive, owner-only refund archive. This endpoint does not modify inventory;
 // stock movement must be handled by a separate transactional checkout workflow.
@@ -68,7 +69,13 @@ module.exports = function refundsRouter(db, requireOwner) {
           const original=sale.lines[l.lineIndex];
           const prior=previous.reduce((n,r)=>n+(r.lines||[]).filter(x=>x.lineIndex===l.lineIndex).reduce((a,x)=>a+x.qty,0),0);
           if(!original || prior+l.qty>original.qty) throw new Error("Refund exceeds original quantity");
-          lines.push({...original,lineIndex:l.lineIndex,qty:l.qty,prior});
+          const measured=Number.isSafeInteger(original.lineTotalCents) && Number.isSafeInteger(original.baseQty);
+          const refundLine={...original,lineIndex:l.lineIndex,qty:l.qty,prior};
+          if(measured){
+            refundLine.baseQty=l.qty;
+            refundLine.lineTotalCents=refundCents(original.lineTotalCents,original.baseQty,prior,l.qty);
+          }
+          lines.push(refundLine);
           if(!q.restock || original.custom) continue;
           const id=String(original.id);
           const p=updates.get(id)||db.prepare("SELECT * FROM products WHERE id=?").get(id);
@@ -97,7 +104,7 @@ module.exports = function refundsRouter(db, requireOwner) {
         const method=sale.method==="ewallet"?"ewallet":"cash";
         if(method==="ewallet" && (typeof q.reference!=="string" || !q.reference.trim())) throw new Error("Refund reference required");
         const date=new Date().toISOString();
-        const refund={id:q.id,no:Math.max(0,...history.map(r=>Number(r.no)||0))+1,date,saleNo:q.saleNo,method,reference:q.reference||"",reason:q.reason,note:q.note||"",restock:q.restock,lines,amount:Math.round(lines.reduce((n,l)=>n+Math.round(l.price*100)*l.qty,0))/100,shiftId:q.shiftId||null,cashierId:null,by:"Owner"};
+        const refund={id:q.id,no:Math.max(0,...history.map(r=>Number(r.no)||0))+1,date,saleNo:q.saleNo,method,reference:q.reference||"",reason:q.reason,note:q.note||"",restock:q.restock,lines,amount:lines.reduce((n,l)=>n+(l.lineTotalCents ?? Math.round(l.price*100)*l.qty),0)/100,shiftId:q.shiftId||null,cashierId:null,by:"Owner"};
         for(const [id,p] of updates){
           const meta=JSON.parse(p.metadata_json||"{}");meta.stock=p.stock;meta.batches=JSON.parse(p.batches_json);
           db.prepare("UPDATE products SET stock=?,batches_json=?,metadata_json=?,updated_at=? WHERE id=?").run(p.stock,p.batches_json,JSON.stringify(meta),date,id);
