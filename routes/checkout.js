@@ -1,4 +1,5 @@
 const express = require("express");
+const {productMeasure,lineCents}=require("../lib/quantity");
 
 // Server-authoritative checkout. A single SQLite transaction validates stock,
 // allocates a receipt number, deducts inventory and records the sale.
@@ -13,7 +14,7 @@ module.exports = function checkoutRouter(db, requireOwner) {
         !Array.isArray(s.lines) || !s.lines.length || s.lines.length > 500 ||
         !s.lines.every(l => l && typeof l.id === "string" && l.id.length > 0 && l.id.length <= 200 &&
           (l.expiry == null || typeof l.expiry === "string") &&
-          Number.isSafeInteger(l.qty) && l.qty > 0 && (!l.custom ||
+          Number.isSafeInteger(l.qty) && l.qty > 0 && l.qty <= 1000000000 && (l.unitId == null || typeof l.unitId === "string") && (!l.custom ||
           (typeof l.name === "string" && l.name.trim().length > 0 && validMoney(l.price))))) {
       return res.status(400).json({ ok: false, error: "Invalid checkout" });
     }
@@ -31,6 +32,10 @@ module.exports = function checkoutRouter(db, requireOwner) {
           }
           const row = db.prepare("SELECT * FROM products WHERE id=?").get(line.id);
           if (!row) return { conflict: "Product is missing: " + line.id };
+          const measure=productMeasure(JSON.parse(row.metadata_json || "{}"));
+          const option=measure.options.find(u=>u.id===(line.unitId || "base"));
+          if(!option) return {conflict:"Unknown selling unit: "+row.name};
+          const priceCents=option.priceCents ?? row.price;
           const current = updates.get(line.id) || { stock: row.stock, batches: JSON.parse(row.batches_json || "[]") };
           if (!Array.isArray(current.batches)) return { conflict: "Invalid inventory batches: " + row.name };
           if (current.stock < line.qty) return { conflict: "Insufficient stock: " + row.name };
@@ -53,10 +58,12 @@ module.exports = function checkoutRouter(db, requireOwner) {
           updates.set(line.id, current);
           const unitCost = taken.reduce((n, b) => n + b.qty, 0) === line.qty && taken.every(b => validMoney(b.cost))
             ? taken.reduce((sum, b) => sum + b.cost * b.qty, 0) / line.qty : row.cost == null ? null : row.cost / 100;
-          lines.push({ id: row.id, name: row.name, barcode: row.barcode, price: row.price / 100,
-            cost: unitCost, qty: line.qty, expiry: line.expiry || null, taken });
+          const measured=measure.unit!=="pc" || option.id!=="base";
+          lines.push({ id: row.id, name: row.name, barcode: row.barcode, price: measured ? priceCents/100 : row.price/100,
+            cost: unitCost, qty: line.qty, expiry: line.expiry || null, taken,
+            ...(measured ? {measureUnit:measure.unit,unitId:option.id,unitLabel:option.label,basePerUnit:option.basePerUnit,baseQty:line.qty,lineTotalCents:lineCents(priceCents,line.qty,option.basePerUnit)} : {}) });
         }
-        const total = Math.round(lines.reduce((sum, l) => sum + cents(l.price) * l.qty, 0)) / 100;
+        const total = lines.reduce((sum, l) => sum + (l.lineTotalCents ?? cents(l.price) * l.qty), 0) / 100;
         if (cents(s.received) < cents(total)) return { conflict: "Payment is below total" };
         const no = db.prepare("SELECT COALESCE(MAX(receipt_no),0)+1 AS no FROM sales").get().no;
         const sale = { id: s.id, no, date: new Date().toISOString(), lines, total,
