@@ -241,6 +241,19 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 #netDot { font-size: 1.1rem; flex: 0 0 auto; line-height: 1; }
 #netDot.sync-ok { color: #16a34a; }
 #netDot.sync-off { color: #dc2626; }
+
+.expiry-nav {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.expiry-nav strong {flex:1;text-align:center;min-width:8em}
+.expiry-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.expiry-weekday {text-align:center;font-size:.8rem;color:var(--muted)}
+.expiry-cell {display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;min-height:100px;padding:6px;text-align:left;overflow:hidden}
+.expiry-preview {display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.78rem}
+.expiry-more {font-size:.72rem;color:var(--muted);margin-top:auto}
+.expiry-today {outline:2px solid var(--accent);outline-offset:-2px}
+.expiry-past {border-color:var(--danger);color:var(--danger)}
+.expiry-soon {border-color:var(--chart2);color:var(--chart2)}
+.expiry-future {border-color:var(--accent)}
+@media(max-width:600px){.expiry-grid{gap:2px}.expiry-cell{min-height:64px;padding:3px;align-items:center}.expiry-preview{display:none}.expiry-more{font-size:.65rem;overflow-wrap:normal;white-space:normal;text-align:center}.expiry-weekday{font-size:.7rem}}
 </style>
 <style>
 .checkout-product-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:10px; margin-top:8px; }
@@ -264,6 +277,7 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   <div style="padding:4px 12px 10px"><strong id="who"></strong><div id="netTop" class="net"></div><div id="verMenu" class="net"></div></div>
   <button id="tabHome" type="button" class="mi">Dashboard</button>
   <button id="tabItems" type="button" class="mi">Products</button>
+  <button id="tabExpiry" type="button" class="mi">Expiration calendar</button>
   <button id="tabStock" type="button" class="mi">Stock check</button>
   <button id="tabCheckout" type="button" class="mi">Checkout</button>
   <button id="tabRefunds" type="button" class="mi">Refunds</button>
@@ -336,6 +350,12 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   <button id="dashExpiry" type="button" class="wide"></button>
 </main>
 
+<main id="expiryView" hidden>
+  <h1>Expiration calendar</h1><p class="sub">Tap a date to view all expiring stock.</p>
+  <div class="expiry-nav"><button id="expiryPrev" aria-label="Previous month">‹</button><strong id="expiryMonth"></strong><button id="expiryNext" aria-label="Next month">›</button><button id="expiryToday">Today</button></div>
+  <p class="meta">Red: expired · Amber: expires within 7 days</p><div id="expiryGrid" class="expiry-grid"></div>
+</main>
+<dialog id="expiryDlg"><h2 id="expiryDateTitle"></h2><div id="expiryDateList"></div><button id="expiryClose" class="wide">Close</button></dialog>
 <main id="alertsView" hidden>
   <h1 id="alertTitle"></h1>
   <p class="sub" id="alertSub"></p>
@@ -2017,6 +2037,7 @@ async function pollLiveSync() {
         {
           render();
           if (!$("alertsView").hidden) renderAlerts();
+          if (!$("expiryView").hidden) { renderExpiryCalendar(); if ($("expiryDlg").open) renderExpiryDate(expirySelected); }
           renderCart();
         }
       }
@@ -2618,7 +2639,7 @@ function showHome(msg) {
 function applyRole() {
   $("who").textContent = isOwner() ? "Owner" : "Cashier: " + session.name;
   $("tabHome").hidden = !isOwner();     // a cashier's home is the checkout
-  for (const id of ["tabItems", "tabStock", "tabSales", "tabExpenses", "tabStaff"]) $(id).hidden = !isOwner();
+  for (const id of ["tabItems", "tabStock", "tabExpiry", "tabSales", "tabExpenses", "tabStaff"]) $(id).hidden = !isOwner();
   $("tabRefunds").hidden = !canRefund();
 }
 
@@ -3669,12 +3690,15 @@ function showTab(name) {
   document.body.classList.toggle("has-cart", name !== "home");
   if (name !== "home") renderCart();
   closeMenu();
-  const titles = { dashboard: "Home", alerts: "Stock alerts", items: "Products", stock: "Stock check", checkout: "Checkout", refunds: "Refunds", sales: "Sales",
+  const titles = { dashboard: "Home", alerts: "Stock alerts", expiry: "Expiration calendar", items: "Products", stock: "Stock check", checkout: "Checkout", refunds: "Refunds", sales: "Sales",
                    expenses: "Expenses", staff: "Cashier", drawer: "Drawer", print: "Price list" };
   $("pageTitle").textContent = titles[name] || "";
   $("dashboardView").hidden = name !== "dashboard";
   $("tabHome").classList.toggle("on", name === "dashboard" || name === "alerts");
   if (name === "dashboard") renderDashboard();
+  $("expiryView").hidden = name !== "expiry";
+  $("tabExpiry").classList.toggle("on", name === "expiry");
+  if (name === "expiry") renderExpiryCalendar();
   $("alertsView").hidden = name !== "alerts";
   if (name === "alerts") renderAlerts();
   $("staffView").hidden = name !== "staff";
@@ -3805,6 +3829,66 @@ $("logoutBtn").onclick = () => {
   else logout();
 };
 $("tabStaff").onclick = () => showTab("staff");
+
+let expiryMonth = new Date();
+let expirySelected = "";
+function expiryKey(d) { return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+function expiryEntries() {
+  const dates = new Map();
+  for (const it of items) for (const b of (it.batches || [])) {
+    if (!b.date || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || !(b.qty > 0)) continue;
+    if (!dates.has(b.date)) dates.set(b.date, new Map());
+    const group = dates.get(b.date);
+    const old = group.get(it.id);
+    group.set(it.id, { name: it.name, qty: (old?.qty || 0) + Number(b.qty) });
+  }
+  return dates;
+}
+function renderExpiryDate(key) {
+  expirySelected = key;
+  $("expiryDateTitle").textContent = niceDate(key);
+  const list = $("expiryDateList"); list.textContent = "";
+  const rows = [...(expiryEntries().get(key)?.values() || [])].sort((a,b)=>a.name.localeCompare(b.name));
+  for (const row of rows) {
+    const el = document.createElement("div"); el.className = "mrow";
+    const name = document.createElement("span"); name.textContent = row.name;
+    const qty = document.createElement("strong"); qty.textContent = row.qty + " in stock";
+    el.append(name,qty); list.append(el);
+  }
+  if (!rows.length) list.textContent = "No products expire on this date.";
+}
+function renderExpiryCalendar() {
+  const y = expiryMonth.getFullYear(), m = expiryMonth.getMonth();
+  $("expiryMonth").textContent = new Date(y,m,1).toLocaleDateString(undefined,{month:"long",year:"numeric"});
+  const grid = $("expiryGrid"); grid.textContent = "";
+  const dates = expiryEntries(), today = expiryKey(new Date());
+  const soon = new Date(); soon.setDate(soon.getDate()+7);
+  for (const day of ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]) {
+    const el = document.createElement("div"); el.className = "expiry-weekday"; el.textContent = day; grid.append(el);
+  }
+  const offset = (new Date(y,m,1).getDay()+6)%7;
+  for(let i=0;i<offset;i++) grid.append(document.createElement("div"));
+  for(let d=1;d<=new Date(y,m+1,0).getDate();d++) {
+    const key = expiryKey(new Date(y,m,d));
+    const rows = [...(dates.get(key)?.values() || [])].sort((a,b)=>a.name.localeCompare(b.name));
+    const cell = document.createElement("button"); cell.type="button"; cell.className="expiry-cell";
+    if(key===today) cell.classList.add("expiry-today");
+    if(rows.length) cell.classList.add(key<today?"expiry-past":key<=expiryKey(soon)?"expiry-soon":"expiry-future");
+    const num=document.createElement("strong"); num.textContent=d; cell.append(num);
+    for(const row of rows.slice(0,2)) {
+      const line=document.createElement("span"); line.className="expiry-preview"; line.textContent=row.name+" ×"+row.qty; cell.append(line);
+    }
+    if(rows.length) { const more=document.createElement("span"); more.className="expiry-more"; more.textContent=rows.length>2?"+"+(rows.length-2)+" more":rows.length+" product"+(rows.length===1?"":"s"); cell.append(more); }
+    cell.setAttribute("aria-label",key+": "+rows.length+" products expiring");
+    cell.onclick=()=>{renderExpiryDate(key); $("expiryDlg").showModal();}; grid.append(cell);
+  }
+}
+$("expiryPrev").onclick=()=>{expiryMonth=new Date(expiryMonth.getFullYear(),expiryMonth.getMonth()-1,1);renderExpiryCalendar();};
+$("expiryNext").onclick=()=>{expiryMonth=new Date(expiryMonth.getFullYear(),expiryMonth.getMonth()+1,1);renderExpiryCalendar();};
+$("expiryToday").onclick=()=>{expiryMonth=new Date();renderExpiryCalendar();};
+$("expiryClose").onclick=()=>$("expiryDlg").close();
+$("tabExpiry").onclick=()=>showTab("expiry");
+
 $("tabStock").onclick = () => showTab("stock");
 $("stSearch").addEventListener("input", renderStock);
 $("stSave").onclick = saveStockCheck;
