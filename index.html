@@ -2493,10 +2493,10 @@ function showReceipt(sale) {
     const left = document.createElement("span");
     left.textContent = (n + 1) + ". " + l.name;
     const small = document.createElement("small");
-    small.textContent = l.qty + " × " + money(l.price);
+    small.textContent = recordedLineQuantity(l) + " × " + money(l.price);
     left.appendChild(small);
     const right = document.createElement("span");
-    right.textContent = money(l.price * l.qty);
+    right.textContent = money(recordedLineAmount(l));
     row.append(left, right);
     box.appendChild(row);
   });
@@ -3417,6 +3417,10 @@ function lineKey(line) {
 }
 
 // Add up every sale into periods (oldest first): revenue, cost of goods, profit, expenses, per-item totals
+function recordedLineAmount(l) { return Number.isSafeInteger(l.lineTotalCents) ? l.lineTotalCents/100 : l.price*l.qty; }
+function recordedLineCost(l) { const scale=["kg","L","m"].includes(l.measureUnit)?1000:1; return l.cost*l.qty/scale; }
+function recordedLineQuantity(l) { return l.basePerUnit ? (l.qty/l.basePerUnit)+" "+l.unitLabel : String(l.qty); }
+
 function buildPeriods(mode) {
   const map = {};
   const get = (date) => {
@@ -3428,12 +3432,12 @@ function buildPeriods(mode) {
     e.revenue += sale.total; e.count++;
     if (!isCashPayment(sale)) e.ewalletPaid += sale.total;
     for (const l of sale.lines) {
-      if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid += l.price * l.qty;
+      if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid += recordedLineAmount(l);
       const k = lineKey(l);
       const row = e.byItem[k] || (e.byItem[k] = { name: l.name, units: 0, revenue: 0, profit: 0 });
-      row.units += l.qty; row.revenue += l.price * l.qty; e.units += l.qty;
+      row.units += l.qty; row.revenue += recordedLineAmount(l); e.units += l.measureUnit && l.measureUnit !== 'pc' ? 0 : l.qty;
       if (typeof l.cost === "number") {
-        const c = l.cost * l.qty, pr = l.price * l.qty - c;
+        const c = recordedLineCost(l), pr = recordedLineAmount(l) - c;
         e.cogs += c; e.profit += pr; row.profit += pr;
       } else e.noCost = true;
     }
@@ -3445,13 +3449,13 @@ function buildPeriods(mode) {
     e.revenue -= rf.amount; e.refundTotal += rf.amount; e.refundCount++;
     if (!isCashPayment(rf)) e.ewalletPaid -= rf.amount;
     for (const l of rf.lines) {
-      if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid -= l.price * l.qty;
+      if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid -= recordedLineAmount(l);
       const k = lineKey({ id: l.id, barcode: l.barcode, name: l.name });
       const row = e.byItem[k] || (e.byItem[k] = { name: l.name, units: 0, revenue: 0, profit: 0 });
-      row.units -= l.qty; row.revenue -= l.price * l.qty; e.units -= l.qty;
+      row.units -= l.qty; row.revenue -= recordedLineAmount(l); e.units -= l.measureUnit && l.measureUnit !== 'pc' ? 0 : l.qty;
       if (typeof l.cost === "number") {
-        const lost = rf.restock ? l.price * l.qty - l.cost * l.qty : l.price * l.qty;
-        if (rf.restock) e.cogs -= l.cost * l.qty;
+        const lost = rf.restock ? recordedLineAmount(l) - recordedLineCost(l) : recordedLineAmount(l);
+        if (rf.restock) e.cogs -= recordedLineCost(l);
         e.profit -= lost; row.profit -= lost;
       }
     }
