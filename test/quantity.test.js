@@ -1,0 +1,16 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {toBase,lineCents,refundCents}=require("../lib/quantity");
+assert.equal(toBase(0.25,"kg"),250);
+assert.equal(toBase(0.75,"L"),750);
+assert.equal(toBase(1.5,"m"),1500);
+assert.equal(toBase(24,"pc"),24);
+assert.throws(()=>toBase(0.5,"pc"));
+assert.throws(()=>toBase(0.0001,"kg"));
+assert.throws(()=>toBase(-1,"kg"));
+assert.equal(lineCents(6000,500,1000),3000);
+assert.equal(lineCents(8500,250,1000),2125);
+assert.equal(lineCents(32000,24,24),32000);
+assert.equal(lineCents(100,1,3),33);
+assert.equal(refundCents(100,3,0,1)+refundCents(100,3,1,1)+refundCents(100,3,2,1),100);
+console.log("Quantity arithmetic tests passed");
