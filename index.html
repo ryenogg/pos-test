@@ -254,6 +254,12 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 .expiry-soon {border-color:var(--chart2);color:var(--chart2)}
 .expiry-future {border-color:var(--accent)}
 @media(max-width:600px){.expiry-grid{gap:2px}.expiry-cell{min-height:64px;padding:3px;align-items:center}.expiry-preview{display:none}.expiry-more{font-size:.65rem;overflow-wrap:normal;white-space:normal;text-align:center}.expiry-weekday{font-size:.7rem}}
+.expiry-legend {display:flex;flex-wrap:wrap;gap:8px 16px;margin:8px 0 12px;color:var(--muted);font-size:.85rem}
+.expiry-legend span {display:inline-flex;align-items:center;gap:6px}
+.expiry-swatch {display:inline-block;width:12px;height:12px;flex:0 0 12px;border-radius:0}
+.expiry-swatch.expired {background:var(--danger)}
+.expiry-swatch.soon {background:var(--chart2)}
+.expiry-swatch.upcoming {background:var(--accent)}
 </style>
 <style>
 .checkout-product-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:10px; margin-top:8px; }
@@ -353,7 +359,7 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 <main id="expiryView" hidden>
   <h1>Expiration calendar</h1><p class="sub">Tap a date to view all expiring stock.</p>
   <div class="expiry-nav"><button id="expiryPrev" aria-label="Previous month">‹</button><strong id="expiryMonth"></strong><button id="expiryNext" aria-label="Next month">›</button><button id="expiryToday">Today</button></div>
-  <p class="meta">Red: expired · Amber: expires within 7 days</p><div id="expiryGrid" class="expiry-grid"></div>
+  <div class="expiry-legend"><span><i class="expiry-swatch expired" aria-hidden="true"></i>Expired</span><span><i class="expiry-swatch soon" aria-hidden="true"></i>Expires within 7 days</span><span><i class="expiry-swatch upcoming" aria-hidden="true"></i>Upcoming</span></div><div id="expiryGrid" class="expiry-grid"></div>
 </main>
 <dialog id="expiryDlg"><h2 id="expiryDateTitle"></h2><div id="expiryDateList"></div><button id="expiryClose" class="wide">Close</button></dialog>
 <main id="alertsView" hidden>
