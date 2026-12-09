@@ -260,6 +260,10 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 .expiry-swatch.expired {background:var(--danger)}
 .expiry-swatch.soon {background:var(--chart2)}
 .expiry-swatch.upcoming {background:var(--accent)}
+.product-sales-summary {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;padding:8px;background:var(--bg);border-radius:8px}
+.product-sales-summary > span {flex:1 1 65px;min-width:0}
+.product-sales-summary small {display:block;color:var(--muted);font-size:.8rem}
+.product-sales-summary strong {font-variant-numeric:tabular-nums}
 </style>
 <style>
 .checkout-product-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:10px; margin-top:8px; }
@@ -1104,6 +1108,16 @@ function render() {
     return;
   }
 
+  const quantities = new Map();
+  for (const [records, field] of [[sales, "sold"], [refunds, "refunded"]]) {
+    for (const record of records) for (const line of (record.lines || [])) {
+      if (!line.id || line.custom || String(line.id).startsWith("custom:")) continue;
+      const key = String(line.id);
+      const counts = quantities.get(key) || {sold:0, refunded:0};
+      counts[field] += Number(line.qty) || 0;
+      quantities.set(key, counts);
+    }
+  }
   for (const it of shown) {
     const card = document.createElement("div");
     card.className = "item";
@@ -1171,7 +1185,17 @@ function render() {
     del.onclick = () => deleteItem(it.id);
     actions.append(edit, del);
 
-    card.append(top, meta, info, extra, exp, actions);
+    const counts = quantities.get(String(it.id)) || {sold:0, refunded:0};
+    const soldSummary = document.createElement("div");
+    soldSummary.className = "product-sales-summary";
+    for (const [label, value] of [["Sold", counts.sold], ["Refunded", counts.refunded], ["Net sold", counts.sold-counts.refunded]]) {
+      const cell = document.createElement("span");
+      const title = document.createElement("small"); title.textContent = label;
+      const amount = document.createElement("strong"); amount.textContent = value.toLocaleString();
+      cell.append(title, amount); soldSummary.append(cell);
+    }
+    soldSummary.setAttribute("aria-label","All-time product sales");
+    card.append(top, meta, soldSummary, info, extra, exp, actions);
     list.appendChild(card);
   }
 }
@@ -2061,6 +2085,7 @@ async function pollLiveSync() {
       else { renderExpenses(); reportsChanged = true; }
     }
     if (reportsChanged) {
+      if (!$("itemsView").hidden && !$("formDlg").open) render();
       if (!$("salesView").hidden) renderSales();
       if (!$("dashboardView").hidden) renderDashboard();
     }
