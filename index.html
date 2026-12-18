@@ -3198,8 +3198,12 @@ let rfQty = [];             // how many of each line to refund
 const refundedQty = (saleNo, idx) => refunds.filter(r => r.saleNo === saleNo)
   .reduce((t, r) => t + r.lines.filter(l => l.lineIndex === idx).reduce((a, l) => a + l.qty, 0), 0);
 
+function refundLineAmount(l,baseQty) {
+  if(Number.isSafeInteger(l.lineTotalCents)&&Number.isSafeInteger(l.baseQty)&&l.baseQty>0){const c=(BigInt(l.lineTotalCents)*BigInt(baseQty)*2n+BigInt(l.baseQty))/(2n*BigInt(l.baseQty));return Number(c)/100;}
+  return Number(l.price||0)*baseQty;
+}
 function updateRefundTotal() {
-  const total = refundSale ? refundSale.lines.reduce((t,l,i)=>{const q=rfQty[i]||0;if(Number.isSafeInteger(l.lineTotalCents)&&Number.isSafeInteger(l.baseQty)&&l.baseQty>0){const c=Number((BigInt(l.lineTotalCents)*BigInt(q)*2n+BigInt(l.baseQty))/(2n*BigInt(l.baseQty)));return t+c/100;}return t+q*l.price;},0) : 0;
+  const total = refundSale ? refundSale.lines.reduce((t,l,i)=>t+refundLineAmount(l,rfQty[i]||0),0) : 0;
   $("rfTotal").textContent = money(r2(total));
 }
 
@@ -3326,8 +3330,7 @@ function processRefund() {
   const lines = [];
   sale.lines.forEach((l, idx) => {
     const q = rfQty[idx] || 0;
-    if (q > 0) lines.push({ lineIndex: idx, id: l.id || null, custom: !!l.custom, name: l.name, barcode: l.barcode, price: l.price, cost: l.cost, qty: q,
-                         taken: l.taken || null, prior: refundedQty(sale.no, idx) });
+    if (q > 0) { const prior=refundedQty(sale.no,idx), refundLine={lineIndex:idx,id:l.id||null,custom:!!l.custom,name:l.name,barcode:l.barcode,price:l.price,cost:l.cost,qty:q,taken:l.taken||null,prior}; if(Number.isSafeInteger(l.lineTotalCents)&&Number.isSafeInteger(l.baseQty)){refundLine.baseQty=q;refundLine.lineTotalCents=Math.round(refundLineAmount(l,prior+q)*100)-Math.round(refundLineAmount(l,prior)*100);} lines.push(refundLine); }
   });
   if (!lines.length) return err("Enter the quantity to refund for at least one product.");
   for (const l of lines) if (l.qty > sale.lines[l.lineIndex].qty - refundedQty(sale.no, l.lineIndex)) return err("You can't refund more than was sold.");
@@ -3337,7 +3340,7 @@ function processRefund() {
   const reference = $("rfRef").value.trim();
   if (ewallet && !reference) return err("Enter the e-wallet refund reference number.");
   if (ewallet && !canEwallet()) return err("E-wallet refunds are not allowed for your profile.");
-  const amount = r2(lines.reduce((t,l)=>t+(Number.isSafeInteger(sale.lines[l.lineIndex]?.lineTotalCents)&&Number.isSafeInteger(sale.lines[l.lineIndex]?.baseQty)&&sale.lines[l.lineIndex].baseQty>0 ? (Number((BigInt(sale.lines[l.lineIndex].lineTotalCents)*BigInt(l.qty)*2n+BigInt(sale.lines[l.lineIndex].baseQty))/(2n*BigInt(sale.lines[l.lineIndex].baseQty)))/100) : l.price*l.qty),0));
+  const amount = r2(lines.reduce((t,l)=>t+refundLineAmount(sale.lines[l.lineIndex],l.prior+l.qty)-refundLineAmount(sale.lines[l.lineIndex],l.prior),0));
   const restock = $("rfRestock").checked;
 
   askConfirm("Refund " + money(amount) + " for receipt #" + pad4(sale.no) + (ewallet ? " to the e-wallet?" : " in cash?"), "Refund", async () => {
