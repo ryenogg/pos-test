@@ -1269,7 +1269,7 @@ function fillForm(it) {
   $("fCost").value = it && typeof it.cost === "number" ? it.cost : "";
   $("fMarkup").value = it && typeof it.markup === "number" ? it.markup : "";
   $("fReason").value = "";
-  $("fReorder").value = it && typeof it.reorder === "number" ? it.reorder : "";
+  $("fReorder").value = it && typeof it.reorder === "number" ? it.reorder/measureScale : "";
   priceAuto = it ? it.priceMode === "auto" : true;
   formRecords = it && it.supplierPrices ? it.supplierPrices.map(r => ({ ...r })) : [];
   formCostSource = it && it.costSource ? it.costSource : null;
@@ -1529,7 +1529,7 @@ async function submitForm() {
   if (isNaN(price) || price < 0) return fail("Enter a selling price of 0 or more.");
   const reRaw = $("fReorder").value.trim();
   let reorder;
-  if (reRaw !== "") { reorder = parseInt(reRaw, 10); if (isNaN(reorder) || reorder < 0) return fail("The reorder level must be 0 or more."); }
+  if (reRaw !== "") { reorder = Number(reRaw); if (!Number.isFinite(reorder) || reorder < 0 || !Number.isSafeInteger(Math.round(reorder*measureScale)) || Math.abs(reorder*measureScale-Math.round(reorder*measureScale))>1e-7) return fail("The reorder level must be 0 or more."); }
 
   const measureUnit = $("fMeasure").value || "pc";
   const measureScale = ["kg","L","m"].includes(measureUnit) ? 1000 : 1;
