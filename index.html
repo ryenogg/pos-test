@@ -501,6 +501,8 @@ input, select, textarea { min-width: 0; max-width: 100%; }
     <select id="fMeasure"><option value="pc">Piece</option><option value="kg">Kilogram</option><option value="g">Gram</option><option value="L">Liter</option><option value="mL">Milliliter</option><option value="m">Meter</option><option value="mm">Millimeter</option></select>
     <p class="meta">Inventory is stored in base units: grams, millilitres or millimetres. Prices and costs are per selected unit.</p>
     <div id="fSellingUnits"></div>
+    <button id="addSellingUnitBtn" type="button">Add pack / box / sack selling unit</button>
+    <p class="meta">Set how many base units are in each pack and its selling price. Stock is still shared with the base unit.</p>
     <label for="fReorder">Reorder level (optional)</label>
     <input id="fReorder" type="number" inputmode="numeric" min="0" step="1">
     <label>Stock by expiration date (the date is optional)</label>
@@ -1250,17 +1252,29 @@ let formRecords = [];        // supplier price records of the product being edit
 let formCostSource = null;   // the supplier record whose cost is being used, or null for a typed cost
 
 // Puts a product's details into the form boxes (or empties them when given nothing)
+let formSellingUnits = [];
+function renderSellingUnitInputs() {
+  const box=$("fSellingUnits"); if(!box)return; box.textContent="";
+  formSellingUnits.forEach((u,index)=>{
+    const card=document.createElement("div");card.className="item";card.style.marginTop="8px";
+    const label=document.createElement("label");label.textContent="Selling unit name";
+    const name=document.createElement("input");name.value=u.label||"";name.placeholder="e.g. Sack (25 kg)";name.oninput=()=>u.label=name.value;
+    const row=document.createElement("div");row.className="row";
+    const qtyWrap=document.createElement("div"),priceWrap=document.createElement("div");
+    const ql=document.createElement("label");ql.textContent="Amount in selected base unit";
+    const qty=document.createElement("input");qty.type="number";qty.min="0.000001";qty.step="any";qty.value=u.displayQty??"";qty.oninput=()=>u.displayQty=qty.value;
+    const pl=document.createElement("label");pl.textContent="Selling price (₱)";
+    const price=document.createElement("input");price.type="number";price.min="0";price.step="0.01";price.value=u.price??"";price.oninput=()=>u.price=price.value;
+    qtyWrap.append(ql,qty);priceWrap.append(pl,price);row.append(qtyWrap,priceWrap);
+    const del=button("Remove",()=>{formSellingUnits.splice(index,1);renderSellingUnitInputs();});del.className="danger";
+    card.append(label,name,row,del);box.appendChild(card);
+  });
+}
 function fillForm(it) {
   $("fMeasure").value = it?.measureUnit || "pc";
   const measureScale = ["kg","L","m"].includes(it?.measureUnit) ? 1000 : 1;
-  const selling = $("fSellingUnits");
-  selling.textContent = "";
-  for (const u of it?.sellingUnits || []) {
-    const p = document.createElement("p");
-    p.className = "meta";
-    p.textContent = u.label + " · " + u.basePerUnit + " base units · " + money(u.priceCents / 100);
-    selling.appendChild(p);
-  }
+  formSellingUnits=(it?.sellingUnits||[]).map(u=>({id:u.id,label:u.label,displayQty:u.basePerUnit/measureScale,price:u.priceCents/100}));
+  renderSellingUnitInputs();
   $("fName").value = it ? it.name : "";
   $("fBarcode").value = it ? it.barcode : "";
   $("fDesc").value = it && it.description ? it.description : "";
@@ -1563,7 +1577,9 @@ async function submitForm() {
     categoryId = ensureCategory(nm).id;
   }
 
-  const fields = { name, barcode, description: $("fDesc").value.trim(), categoryId, price, cost, measureUnit, markup, priceMode: mode, reorder: reorder == null ? undefined : Math.round(reorder*measureScale),
+  const sellingUnits=[]; const unitIds=new Set();
+  for(const u of formSellingUnits){const label=String(u.label||"").trim(),qty=Number(u.displayQty),priceValue=Number(u.price),basePerUnit=Math.round(qty*measureScale),id="unit-"+label.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");if(!label||!Number.isFinite(qty)||qty<=0||!Number.isSafeInteger(basePerUnit)||Math.abs(qty*measureScale-basePerUnit)>1e-7||!Number.isFinite(priceValue)||priceValue<0||priceValue>100000000||unitIds.has(id))return fail("Each alternate selling unit needs a unique name, valid pack size and price.");unitIds.add(id);sellingUnits.push({id,label,basePerUnit,priceCents:toCents(priceValue)});}
+  const fields = { name, barcode, description: $("fDesc").value.trim(), categoryId, price, cost, measureUnit, sellingUnits, markup, priceMode: mode, reorder: reorder == null ? undefined : Math.round(reorder*measureScale),
                    stock, batches, askDate: $("fAskDate").checked,
                    supplierPrices: formRecords.map(({ isNew, ...r }) => r),
                    costSource: formRecords.some(r => r.id === formCostSource) ? formCostSource : null };
@@ -3850,7 +3866,8 @@ $("supBtn").onclick = () => openManager("sup");
 $("mgrAdd").onclick = addManagerEntry;
 $("mgrClose").onclick = () => $("mgrDlg").close();
 $("browseSearch").addEventListener("input", renderBrowse);
-$("addDateBtn").onclick = () => { batchRows.push({ date: "", qty: "", cost: "" }); renderBatchInputs(); };
+$("addSellingUnitBtn").onclick=()=>{formSellingUnits.push({id:"",label:"",displayQty:"",price:""});renderSellingUnitInputs();};
+  $("addDateBtn").onclick = () => { batchRows.push({ date: "", qty: "", cost: "" }); renderBatchInputs(); };
 $("modeDay").onclick = () => { salesMode = "day"; salesPeriod = null; renderSales(); };
 $("modeWeek").onclick = () => { salesMode = "week"; salesPeriod = null; renderSales(); };
 $("tabExpenses").onclick = () => showTab("expenses");
