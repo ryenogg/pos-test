@@ -39,8 +39,7 @@ module.exports = function productsRouter(db, requireOwner) {
           const batches=p.batches || [];
           if(batches.some(b=>!b || !isStock(b.qty))) throw new Error("Invalid base-unit batch quantity");
           if(batches.length && batches.reduce((sum,b)=>sum+b.qty,0)!==(p.stock??0)) throw new Error("Batch quantities must match stock");
-          // Until checkout and refund routes support measured products, reject activation.
-          throw new Error("Measured products and alternate selling units are not enabled yet");
+          if(measure.unit!=="pc" && (!current || JSON.parse(current.metadata_json||"{}").measureUnit!==measure.unit) && current && current.stock>0) throw new Error("Change the measurement unit only when stock is zero.");
         }
       } catch(e){return res.status(400).json({ok:false,error:e.message});}
       db.prepare(`INSERT INTO products (id, barcode, name, price, cost, stock, batches_json, metadata_json, created_at, updated_at)
