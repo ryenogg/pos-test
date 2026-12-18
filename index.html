@@ -3183,7 +3183,7 @@ const refundedQty = (saleNo, idx) => refunds.filter(r => r.saleNo === saleNo)
   .reduce((t, r) => t + r.lines.filter(l => l.lineIndex === idx).reduce((a, l) => a + l.qty, 0), 0);
 
 function updateRefundTotal() {
-  const total = refundSale ? refundSale.lines.reduce((t, l, i) => t + (rfQty[i] || 0) * l.price, 0) : 0;
+  const total = refundSale ? refundSale.lines.reduce((t,l,i)=>{const q=rfQty[i]||0;if(Number.isSafeInteger(l.lineTotalCents)&&Number.isSafeInteger(l.baseQty)&&l.baseQty>0){const c=Number((BigInt(l.lineTotalCents)*BigInt(q)*2n+BigInt(l.baseQty))/(2n*BigInt(l.baseQty)));return t+c/100;}return t+q*l.price;},0) : 0;
   $("rfTotal").textContent = money(r2(total));
 }
 
@@ -3247,16 +3247,16 @@ function renderRefunds() {
     const card = document.createElement("div"); card.className = "item";
     const top = document.createElement("div"); top.className = "item-top";
     const name = document.createElement("span"); name.className = "name"; name.textContent = (idx + 1) + ". " + l.name;
-    const price = document.createElement("span"); price.className = "price"; price.textContent = money(l.price) + " each";
+    const price = document.createElement("span"); price.className = "price"; price.textContent = money(l.price) + " / " + (l.unitLabel || "each");
     top.append(name, price);
     const meta = document.createElement("div"); meta.className = "meta";
-    meta.textContent = "Sold " + l.qty + (done ? " · already refunded " + done : "");
+    meta.textContent = "Sold " + (l.basePerUnit ? (l.qty/l.basePerUnit)+" "+(l.unitLabel||l.measureUnit) : l.qty) + (done ? " · already refunded " + (l.basePerUnit ? (done/l.basePerUnit)+" "+(l.unitLabel||l.measureUnit) : done) : "");
     const input = document.createElement("input");
-    input.type = "number"; input.inputMode = "numeric"; input.min = 0; input.max = left; input.value = rfQty[idx] || 0;
+    input.type = "number"; input.inputMode = "decimal"; input.min = 0; input.max = left/(l.basePerUnit||1); input.step = 1/(l.basePerUnit||1); input.value = (rfQty[idx]||0)/(l.basePerUnit||1);
     input.style.cssText = "width:90px;margin-top:8px"; input.disabled = left <= 0;
-    input.oninput = () => { rfQty[idx] = Math.max(0, Math.min(left, parseInt(input.value, 10) || 0)); updateRefundTotal(); };
+    input.oninput = () => { const scale=l.basePerUnit||1,raw=Number(input.value),base=Math.round(raw*scale); if(!Number.isFinite(raw)||raw<0||Math.abs(raw*scale-base)>1e-7){updateRefundTotal();return;} rfQty[idx]=Math.max(0,Math.min(left,base)); updateRefundTotal(); };
     const hint = document.createElement("span"); hint.className = "meta";
-    hint.textContent = left > 0 ? "  quantity to refund (up to " + left + ")" : "  nothing left to refund";
+    hint.textContent = left > 0 ? "  quantity to refund (up to " + (left/(l.basePerUnit||1)) + " " + (l.unitLabel||l.measureUnit||"pieces") + ")" : "  nothing left to refund";
     card.append(top, meta, input, hint);
     box.appendChild(card);
   });
