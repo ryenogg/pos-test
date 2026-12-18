@@ -1527,12 +1527,12 @@ async function submitForm() {
   const mode = markup !== undefined && priceAuto ? "auto" : "manual";
   if (mode === "auto") price = priceFromMarkup(cost, markup);        // the stored price always matches cost + markup
   if (isNaN(price) || price < 0) return fail("Enter a selling price of 0 or more.");
+  const measureUnit = $("fMeasure").value || "pc";
+  const measureScale = ["kg","L","m"].includes(measureUnit) ? 1000 : 1;
   const reRaw = $("fReorder").value.trim();
   let reorder;
   if (reRaw !== "") { reorder = Number(reRaw); if (!Number.isFinite(reorder) || reorder < 0 || !Number.isSafeInteger(Math.round(reorder*measureScale)) || Math.abs(reorder*measureScale-Math.round(reorder*measureScale))>1e-7) return fail("The reorder level must be 0 or more."); }
 
-  const measureUnit = $("fMeasure").value || "pc";
-  const measureScale = ["kg","L","m"].includes(measureUnit) ? 1000 : 1;
   if (editingId) { const existing=items.find(x=>x.id===editingId); if(existing && (existing.measureUnit||"pc")!==measureUnit && existing.stock>0) return fail("Empty the existing stock before changing its measurement unit."); }
   // Each row is entered in the selected display unit and converted to integer base units.
   const batches = [];
@@ -4104,13 +4104,14 @@ function renderStock() {
   for (const it of shown) {
     const rows = it.batches?.length ? it.batches.map((b,i)=>({key:it.id+":"+i,label:niceDate(b.date),expected:b.qty})) : [{key:it.id+":x",label:"",expected:it.stock}];
     for (const r of rows) {
+      const stockScale=["kg","L","m"].includes(it.measureUnit)?1000:1;
       const row=document.createElement("tr");
       const name=document.createElement("td"); name.textContent=it.name+(r.label?" · "+r.label:"");
-      const expected=document.createElement("td"); expected.textContent=r.expected;
+      const expected=document.createElement("td"); expected.textContent=r.expected/stockScale+" "+(it.measureUnit||"pc");
       const counted=document.createElement("td"), diff=document.createElement("td");
-      const inp=document.createElement("input"); inp.type="number"; inp.inputMode="numeric"; inp.min=0; inp.step=1; inp.placeholder="Counted"; inp.style.width="76px"; inp.value=stockCounts[r.key]??"";
+      const inp=document.createElement("input"); inp.type="number"; inp.inputMode="decimal"; inp.min=0; inp.step=1/stockScale; inp.placeholder="Counted"; inp.style.width="76px"; inp.value=stockCounts[r.key]===undefined?"":String(Number(stockCounts[r.key])/stockScale);
       inp.setAttribute("aria-label","Counted "+name.textContent);
-      function update(){ const n=Number(inp.value), d=n-r.expected; diff.textContent=inp.value===""?"—":!Number.isSafeInteger(n)||n<0?"Invalid":d>0?"+"+d:String(d); diff.className=d<0?"low":""; totals(); }
+      function update(){ const entered=Number(inp.value), n=Math.round(entered*stockScale), d=n-r.expected; diff.textContent=inp.value===""?"—":!Number.isSafeInteger(n)||n<0?"Invalid":d>0?"+"+d:String(d); diff.className=d<0?"low":""; totals(); }
       inp.oninput=()=>{if(!stockVersions[it.id]) stockVersions[it.id]=it.updated_at; stockCounts[r.key]=inp.value; update();};
       counted.appendChild(inp); row.append(name,expected,counted,diff); body.appendChild(row); update();
     }
@@ -4146,8 +4147,8 @@ function saveStockCheck() {
     for (const p of parts) {
       const raw = stockCounts[p.key];
       if (raw === undefined || String(raw).trim() === "") continue;           // not counted
-      const c = Number(raw);
-      if (!Number.isSafeInteger(c) || c < 0) return msg("Counts must be numbers, 0 or more (check " + it.name + ").");
+      const entered = Number(raw), scale=["kg","L","m"].includes(it.measureUnit)?1000:1, c=Math.round(entered*scale);
+      if (!Number.isFinite(entered) || entered < 0 || !Number.isSafeInteger(c) || Math.abs(entered*scale-c)>1e-7) return msg("Enter a valid count in "+(it.measureUnit||"pieces")+" for "+it.name+".");
       if (stockVersions[it.id] && stockVersions[it.id] !== it.updated_at) { stockCounts = {}; stockVersions = {}; renderStock(); return msg("Stock changed on server. Please recount."); }
       if (c !== p.expected) changes.push({ it, b: p.b, expected: p.expected, counted: c });
     }
