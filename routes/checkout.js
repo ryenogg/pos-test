@@ -57,7 +57,7 @@ module.exports = function checkoutRouter(db, requireOwner) {
           current.stock -= line.qty;
           updates.set(line.id, current);
           const unitCost = taken.reduce((n, b) => n + b.qty, 0) === line.qty && taken.every(b => validMoney(b.cost))
-            ? taken.reduce((sum, b) => sum + b.cost * b.qty, 0) / line.qty : row.cost == null ? null : row.cost / 100;
+            ? taken.reduce((sum, b) => sum + b.cost * b.qty, 0) / line.qty : row.cost == null ? null : row.cost / 100 / (measure.scale||1);
           const measured=measure.unit!=="pc" || option.id!=="base";
           lines.push({ id: row.id, name: row.name, barcode: row.barcode, price: measured ? priceCents/100 : row.price/100,
             cost: unitCost, qty: line.qty, expiry: line.expiry || null, taken,
