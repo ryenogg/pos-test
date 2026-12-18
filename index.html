@@ -1843,7 +1843,7 @@ function lineMax(line) {
   if (line.custom) return 999;
   const it = items.find(i => i.id === line.id);
   if (!it) return 0;
-  if (line.date) return (it.batches || []).filter(b => (b.date || "none") === line.date).reduce((t, b) => t + b.qty, 0);
+  if (line.date) return Math.max(0,(it.batches || []).filter(b => (b.date || "none") === line.date).reduce((t, b) => t + b.qty, 0)-cart.filter(x=>x!==line&&x.id===line.id&&x.date===line.date).reduce((t,x)=>t+x.qty,0));
   return Math.max(0, it.stock - cart.filter(x => x.id === line.id && x.date).reduce((t, x) => t + x.qty, 0));
 }
 
@@ -1975,8 +1975,8 @@ function renderCart() {
     input.onchange = () => setQty(line, Math.round(Number(input.value)*(option?.basePerUnit||1)));
     const sp = document.createElement("span"); sp.className = "sp";
     const del = button("Remove", () => removeLine(line)); del.className = "danger";
-    qty.append(button("−", () => setQty(line, line.qty - 1)), input,
-               button("+", () => setQty(line, line.qty + 1)), sp, del);
+    qty.append(button("−", () => setQty(line, line.qty - (option?.basePerUnit||1))), input,
+               button("+", () => setQty(line, line.qty + (option?.basePerUnit||1))), sp, del);
 
     row.append(top, unit, qty);
     box.appendChild(row);
@@ -3423,7 +3423,7 @@ function lineKey(line) {
 
 // Add up every sale into periods (oldest first): revenue, cost of goods, profit, expenses, per-item totals
 function recordedLineAmount(l) { return Number.isSafeInteger(l.lineTotalCents) ? l.lineTotalCents/100 : l.price*l.qty; }
-function recordedLineCost(l) { const scale=["kg","L","m"].includes(l.measureUnit)?1000:1; return l.cost*l.qty/scale; }
+function recordedLineCost(l) { return l.cost*l.qty; }
 function recordedLineQuantity(l) { return l.basePerUnit ? (l.qty/l.basePerUnit)+" "+l.unitLabel : String(l.qty); }
 
 function buildPeriods(mode) {
