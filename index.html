@@ -1844,7 +1844,7 @@ function lineMax(line) {
   const it = items.find(i => i.id === line.id);
   if (!it) return 0;
   if (line.date) return Math.max(0,(it.batches || []).filter(b => (b.date || "none") === line.date).reduce((t, b) => t + b.qty, 0)-cart.filter(x=>x!==line&&x.id===line.id&&x.date===line.date).reduce((t,x)=>t+x.qty,0));
-  return Math.max(0, it.stock - cart.filter(x => x.id === line.id && x.date).reduce((t, x) => t + x.qty, 0));
+  return Math.max(0, it.stock - cart.filter(x => x!==line && x.id===line.id).reduce((t,x)=>t+x.qty,0));
 }
 
 // date: undefined = not decided yet, null = "just use the earliest", or "2026-11-30" = the date the cashier picked
