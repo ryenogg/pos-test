@@ -1212,8 +1212,8 @@ function render() {
 let batchRows = [];   // rows in the form: { date: "2026-11-30", qty: "10" }
 
 function updateStockTotal() {
-  const total = batchRows.reduce((sum, r) => sum + (parseInt(r.qty, 10) || 0), 0);
-  $("stockTotal").textContent = "Total stock: " + total;
+  const total = batchRows.reduce((sum,r)=>sum+(Number(r.qty)||0),0);
+  $("stockTotal").textContent = "Total stock: " + total + " " + ($("fMeasure")?.value||"pc");
 }
 
 function renderBatchInputs() {
@@ -1228,7 +1228,8 @@ function renderBatchInputs() {
     const line = document.createElement("div");
     line.className = "row"; line.style.marginTop = "6px";
     const qty = document.createElement("input");
-    qty.type = "number"; qty.inputMode = "numeric"; qty.min = 0; qty.step = 1; qty.placeholder = "Qty"; qty.value = r.qty ?? "";
+    const scale=["kg","L","m"].includes($("fMeasure").value)?1000:1;
+    qty.type = "number"; qty.inputMode = "decimal"; qty.min = 0; qty.step = 1/scale; qty.placeholder = "Qty ("+$("fMeasure").value+")"; qty.value = r.qty ?? "";
     qty.oninput = () => { r.qty = qty.value; updateStockTotal(); };
     const cost = document.createElement("input");
     cost.type = "number"; cost.inputMode = "decimal"; cost.min = 0; cost.step = 0.01; cost.placeholder = "Cost each"; cost.value = r.cost ?? "";
@@ -1859,8 +1860,9 @@ function lineMax(line) {
   if (line.custom) return 999;
   const it = items.find(i => i.id === line.id);
   if (!it) return 0;
-  if (line.date) return Math.max(0,(it.batches || []).filter(b => (b.date || "none") === line.date).reduce((t, b) => t + b.qty, 0)-cart.filter(x=>x!==line&&x.id===line.id&&x.date===line.date).reduce((t,x)=>t+x.qty,0));
-  return Math.max(0, it.stock - cart.filter(x => x!==line && x.id===line.id).reduce((t,x)=>t+x.qty,0));
+  const remainingTotal=Math.max(0,it.stock-cart.filter(x=>x!==line&&x.id===line.id).reduce((t,x)=>t+x.qty,0));
+  if(line.date){const remainingDate=Math.max(0,(it.batches||[]).filter(b=>(b.date||"none")===line.date).reduce((t,b)=>t+b.qty,0)-cart.filter(x=>x!==line&&x.id===line.id&&x.date===line.date).reduce((t,x)=>t+x.qty,0));return Math.min(remainingTotal,remainingDate);}
+  return remainingTotal;
 }
 
 // date: undefined = not decided yet, null = "just use the earliest", or "2026-11-30" = the date the cashier picked
