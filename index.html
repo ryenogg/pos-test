@@ -1579,7 +1579,7 @@ async function submitForm() {
   }
 
   const sellingUnits=[]; const unitIds=new Set();
-  for(const u of formSellingUnits){const label=String(u.label||"").trim(),qty=Number(u.displayQty),priceValue=Number(u.price),basePerUnit=Math.round(qty*measureScale),id="unit-"+label.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");if(!label||!Number.isFinite(qty)||qty<=0||!Number.isSafeInteger(basePerUnit)||Math.abs(qty*measureScale-basePerUnit)>1e-7||!Number.isFinite(priceValue)||priceValue<0||priceValue>100000000||unitIds.has(id))return fail("Each alternate selling unit needs a unique name, valid pack size and price.");unitIds.add(id);sellingUnits.push({id,label,basePerUnit,priceCents:toCents(priceValue)});}
+  for(const u of formSellingUnits){const label=String(u.label||"").trim(),qty=Number(u.displayQty),priceValue=Number(u.price),basePerUnit=Math.round(qty*measureScale),id=u.id||("unit-"+label.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""));if(!label||!Number.isFinite(qty)||qty<=0||!Number.isSafeInteger(basePerUnit)||Math.abs(qty*measureScale-basePerUnit)>1e-7||!Number.isFinite(priceValue)||priceValue<0||priceValue>100000000||unitIds.has(id))return fail("Each alternate selling unit needs a unique name, valid pack size and price.");unitIds.add(id);sellingUnits.push({id,label,basePerUnit,priceCents:toCents(priceValue)});}
   const fields = { name, barcode, description: $("fDesc").value.trim(), categoryId, price, cost, measureUnit, sellingUnits, markup, priceMode: mode, reorder: reorder == null ? undefined : Math.round(reorder*measureScale),
                    stock, batches, askDate: $("fAskDate").checked,
                    supplierPrices: formRecords.map(({ isNew, ...r }) => r),
