@@ -4300,6 +4300,8 @@ function renderDashboard() {
   $("dashExpiry").className = "wide" + (soon ? " danger" : "");
 }
 
+function formatBaseQuantity(it,qty) { const unit=it?.measureUnit||"pc",scale=["kg","L","m"].includes(unit)?1000:1; return (Number(qty||0)/scale)+" "+unit; }
+
 function alertCard(it, status, detail, extra) {
   const card = document.createElement("div"); card.className = "item";
   const top = document.createElement("div"); top.className = "item-top";
@@ -4323,7 +4325,7 @@ function renderAlerts() {
     $("alertSub").textContent = "Products at or below their reorder level (" + LOW_STOCK + " unless you set one). Tap Edit product to restock.";
     const low = lowStockItems();
     if (!low.length) empty("Nothing is low on stock.");
-    for (const it of low) list.appendChild(alertCard(it, it.stock === 0 ? "Out of stock" : it.stock + " left", "Selling price " + money(it.price) + (typeof it.cost === "number" ? " · supplier price " + money(it.cost) : "")));
+    for (const it of low) list.appendChild(alertCard(it, it.stock === 0 ? "Out of stock" : formatBaseQuantity(it,it.stock)+" left", "Selling price " + money(it.price) + (typeof it.cost === "number" ? " · supplier price " + money(it.cost) : "")));
   } else {
     $("alertTitle").textContent = "Expiring soon";
     $("alertSub").textContent = "Stock that has expired or expires within " + EXPIRY_DAYS + " days, soonest first.";
@@ -4331,7 +4333,7 @@ function renderAlerts() {
     if (!soon.length) empty("Nothing is expiring soon.");
     for (const { it, b, days } of soon) {
       list.appendChild(alertCard(it, days < 0 ? "Expired " + (-days) + "d ago" : days === 0 ? "Expires today" : days + " days left",
-                                 niceDate(b.date) + " · ×" + b.qty + " in stock", days < 0 ? button("Discard expired stock", () => discardBatch(it, b)) : null));
+                                 niceDate(b.date) + " · " + formatBaseQuantity(it,b.qty) + " in stock", days < 0 ? button("Discard expired stock", () => discardBatch(it, b)) : null));
     }
   }
 }
