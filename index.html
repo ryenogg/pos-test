@@ -3321,7 +3321,7 @@ function processRefund() {
   const reference = $("rfRef").value.trim();
   if (ewallet && !reference) return err("Enter the e-wallet refund reference number.");
   if (ewallet && !canEwallet()) return err("E-wallet refunds are not allowed for your profile.");
-  const amount = r2(lines.reduce((t, l) => t + l.price * l.qty, 0));
+  const amount = r2(lines.reduce((t,l)=>t+(Number.isSafeInteger(sale.lines[l.lineIndex]?.lineTotalCents)&&Number.isSafeInteger(sale.lines[l.lineIndex]?.baseQty)&&sale.lines[l.lineIndex].baseQty>0 ? (Number((BigInt(sale.lines[l.lineIndex].lineTotalCents)*BigInt(l.qty)*2n+BigInt(sale.lines[l.lineIndex].baseQty))/(2n*BigInt(sale.lines[l.lineIndex].baseQty)))/100) : l.price*l.qty),0));
   const restock = $("rfRestock").checked;
 
   askConfirm("Refund " + money(amount) + " for receipt #" + pad4(sale.no) + (ewallet ? " to the e-wallet?" : " in cash?"), "Refund", async () => {
@@ -3440,7 +3440,7 @@ function buildPeriods(mode) {
       if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid += recordedLineAmount(l);
       const k = lineKey(l);
       const row = e.byItem[k] || (e.byItem[k] = { name: l.name, units: 0, revenue: 0, profit: 0 });
-      row.units += l.qty; row.revenue += recordedLineAmount(l); e.units += l.measureUnit && l.measureUnit !== 'pc' ? 0 : l.qty;
+      row.units += l.basePerUnit ? l.qty/l.basePerUnit : l.qty; row.unitLabel = l.basePerUnit ? (l.unitLabel||l.measureUnit) : (row.unitLabel||"pc"); row.revenue += recordedLineAmount(l); e.units += l.measureUnit && l.measureUnit !== "pc" ? 0 : l.qty;
       if (typeof l.cost === "number") {
         const c = recordedLineCost(l), pr = recordedLineAmount(l) - c;
         e.cogs += c; e.profit += pr; row.profit += pr;
@@ -3457,7 +3457,7 @@ function buildPeriods(mode) {
       if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid -= recordedLineAmount(l);
       const k = lineKey({ id: l.id, barcode: l.barcode, name: l.name });
       const row = e.byItem[k] || (e.byItem[k] = { name: l.name, units: 0, revenue: 0, profit: 0 });
-      row.units -= l.qty; row.revenue -= recordedLineAmount(l); e.units -= l.measureUnit && l.measureUnit !== 'pc' ? 0 : l.qty;
+      row.units -= l.basePerUnit ? l.qty/l.basePerUnit : l.qty; row.unitLabel = l.basePerUnit ? (l.unitLabel||l.measureUnit) : (row.unitLabel||"pc"); row.revenue -= recordedLineAmount(l); e.units -= l.measureUnit && l.measureUnit !== "pc" ? 0 : l.qty;
       if (typeof l.cost === "number") {
         const lost = rf.restock ? recordedLineAmount(l) - recordedLineCost(l) : recordedLineAmount(l);
         if (rf.restock) e.cogs -= recordedLineCost(l);
@@ -3575,7 +3575,7 @@ function renderSales() {
       const row = document.createElement("div"); row.className = "mrow";
       const left = document.createElement("span"); left.textContent = r.name;
       const small = document.createElement("small");
-      small.textContent = title + " · " + r.units + " sold";
+      small.textContent = title + " · " + r.units + " " + (r.unitLabel||"pc") + " sold";
       left.appendChild(small);
       const right = document.createElement("strong"); right.textContent = money(r2(r.revenue));
       row.append(left, right); $("extremes").appendChild(row);
