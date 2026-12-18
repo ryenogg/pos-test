@@ -498,8 +498,8 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 
   <details class="sect" open id="secInv"><summary>Inventory</summary>
     <label for="fMeasure">Measurement unit (development preview)</label>
-    <select id="fMeasure" disabled><option value="pc">Piece</option><option value="kg">Kilogram</option><option value="g">Gram</option><option value="L">Liter</option><option value="mL">Milliliter</option><option value="m">Meter</option><option value="mm">Millimeter</option></select>
-    <p class="meta">Measurement editing will be enabled after cart, stock and reporting integration.</p>
+    <select id="fMeasure"><option value="pc">Piece</option><option value="kg">Kilogram</option><option value="g">Gram</option><option value="L">Liter</option><option value="mL">Milliliter</option><option value="m">Meter</option><option value="mm">Millimeter</option></select>
+    <p class="meta">Inventory is stored in base units: grams, millilitres or millimetres. Prices and costs are per selected unit.</p>
     <div id="fSellingUnits"></div>
     <label for="fReorder">Reorder level (optional)</label>
     <input id="fReorder" type="number" inputmode="numeric" min="0" step="1">
@@ -1252,6 +1252,7 @@ let formCostSource = null;   // the supplier record whose cost is being used, or
 // Puts a product's details into the form boxes (or empties them when given nothing)
 function fillForm(it) {
   $("fMeasure").value = it?.measureUnit || "pc";
+  const measureScale = ["kg","L","m"].includes(it?.measureUnit) ? 1000 : 1;
   const selling = $("fSellingUnits");
   selling.textContent = "";
   for (const u of it?.sellingUnits || []) {
@@ -1272,8 +1273,8 @@ function fillForm(it) {
   priceAuto = it ? it.priceMode === "auto" : true;
   formRecords = it && it.supplierPrices ? it.supplierPrices.map(r => ({ ...r })) : [];
   formCostSource = it && it.costSource ? it.costSource : null;
-  if (it && it.batches && it.batches.length) batchRows = it.batches.map(b => ({ date: b.date, qty: String(b.qty), cost: typeof b.cost === "number" ? String(b.cost) : "" }));
-  else batchRows = [{ date: "", qty: it && it.stock > 0 ? String(it.stock) : "", cost: "" }];   // old product: keep its stock (no date)
+  if (it && it.batches && it.batches.length) batchRows = it.batches.map(b => ({ date: b.date, qty: String(b.qty/measureScale), cost: typeof b.cost === "number" ? String(b.cost*measureScale) : "" }));
+  else batchRows = [{ date: "", qty: it && it.stock > 0 ? String(it.stock/measureScale) : "", cost: "" }];   // old product: keep its stock (no date)
   renderBatchInputs();
   $("fAskDate").checked = !!(it && it.askDate);
   for (const id of ["sName", "sPrice", "sPack", "sCode", "sNote"]) $(id).value = "";
@@ -1530,17 +1531,21 @@ async function submitForm() {
   let reorder;
   if (reRaw !== "") { reorder = parseInt(reRaw, 10); if (isNaN(reorder) || reorder < 0) return fail("The reorder level must be 0 or more."); }
 
-  // Each row is a batch: an optional expiration date, how many, and what each one cost
+  const measureUnit = $("fMeasure").value || "pc";
+  const measureScale = ["kg","L","m"].includes(measureUnit) ? 1000 : 1;
+  if (editingId) { const existing=items.find(x=>x.id===editingId); if(existing && (existing.measureUnit||"pc")!==measureUnit && existing.stock>0) return fail("Empty the existing stock before changing its measurement unit."); }
+  // Each row is entered in the selected display unit and converted to integer base units.
   const batches = [];
   for (const r of batchRows) {
     const hasDate = !!r.date, hasQty = String(r.qty ?? "").trim() !== "";
     if (!hasDate && !hasQty) continue;                       // ignore empty rows
-    const q = parseInt(r.qty, 10);
-    if (!hasQty || isNaN(q) || q < 0) return fail("Enter a quantity (0 or more) for each row.");
+    const enteredQty = Number(r.qty);
+    const q = Math.round(enteredQty * measureScale);
+    if (!hasQty || !Number.isFinite(enteredQty) || enteredQty < 0 || !Number.isSafeInteger(q) || Math.abs(enteredQty*measureScale-q)>1e-7) return fail("Enter a quantity (0 or more) for each row.");
     let c = cost;                                            // empty = use the supplier cost above
     if (String(r.cost ?? "").trim() !== "") {
-      c = parseFloat(r.cost);
-      if (isNaN(c) || c < 0) return fail("Enter a valid cost for each row, or leave it empty.");
+      c = parseFloat(r.cost) / measureScale;
+      if (!Number.isFinite(c) || c < 0) return fail("Enter a valid cost for each row, or leave it empty.");
     }
     if (q > 0) batches.push({ date: r.date || "", qty: q, cost: c });
   }
@@ -1558,7 +1563,7 @@ async function submitForm() {
     categoryId = ensureCategory(nm).id;
   }
 
-  const fields = { name, barcode, description: $("fDesc").value.trim(), categoryId, price, cost, markup, priceMode: mode, reorder,
+  const fields = { name, barcode, description: $("fDesc").value.trim(), categoryId, price, cost, measureUnit, markup, priceMode: mode, reorder: reorder == null ? undefined : Math.round(reorder*measureScale),
                    stock, batches, askDate: $("fAskDate").checked,
                    supplierPrices: formRecords.map(({ isNew, ...r }) => r),
                    costSource: formRecords.some(r => r.id === formCostSource) ? formCostSource : null };
