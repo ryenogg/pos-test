@@ -3459,7 +3459,7 @@ function buildPeriods(mode) {
       if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid += recordedLineAmount(l);
       const k = lineKey(l);
       const row = e.byItem[k] || (e.byItem[k] = { name: l.name, units: 0, revenue: 0, profit: 0 });
-      row.units += l.basePerUnit ? l.qty/l.basePerUnit : l.qty; row.unitLabel = l.basePerUnit ? (l.unitLabel||l.measureUnit) : (row.unitLabel||"pc"); row.revenue += recordedLineAmount(l); e.units += l.measureUnit && l.measureUnit !== "pc" ? 0 : l.qty;
+      const reportScale=["kg","L","m"].includes(l.measureUnit)?1000:1; row.units += l.qty/reportScale; row.unitLabel = l.measureUnit || "pc"; row.revenue += recordedLineAmount(l); e.units += l.measureUnit && l.measureUnit !== "pc" ? 0 : l.qty;
       if (typeof l.cost === "number") {
         const c = recordedLineCost(l), pr = recordedLineAmount(l) - c;
         e.cogs += c; e.profit += pr; row.profit += pr;
@@ -3476,7 +3476,7 @@ function buildPeriods(mode) {
       if (l.custom || String(l.id || "").startsWith("custom:")) e.customPaid -= recordedLineAmount(l);
       const k = lineKey({ id: l.id, barcode: l.barcode, name: l.name });
       const row = e.byItem[k] || (e.byItem[k] = { name: l.name, units: 0, revenue: 0, profit: 0 });
-      row.units -= l.basePerUnit ? l.qty/l.basePerUnit : l.qty; row.unitLabel = l.basePerUnit ? (l.unitLabel||l.measureUnit) : (row.unitLabel||"pc"); row.revenue -= recordedLineAmount(l); e.units -= l.measureUnit && l.measureUnit !== "pc" ? 0 : l.qty;
+      const reportScale=["kg","L","m"].includes(l.measureUnit)?1000:1; row.units -= l.qty/reportScale; row.unitLabel = l.measureUnit || "pc"; row.revenue -= recordedLineAmount(l); e.units -= l.measureUnit && l.measureUnit !== "pc" ? 0 : l.qty;
       if (typeof l.cost === "number") {
         const lost = rf.restock ? recordedLineAmount(l) - recordedLineCost(l) : recordedLineAmount(l);
         if (rf.restock) e.cogs -= recordedLineCost(l);
