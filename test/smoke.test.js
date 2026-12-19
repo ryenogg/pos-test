@@ -190,6 +190,26 @@ test("backend smoke test: owner auth and product CRUD", async (t) => {
   assert.equal(afterAlternate.products.find(p => p.id === "measured-flour").stock, 350,
     "alternate-unit sale deducts 500g from the same stock pool");
 
+  const oversell = await checkout({ id: "measured-oversell-1", method: "cash", received: 200,
+    lines: [{ id: "measured-flour", qty: 1000, unitId: "base" }] });
+  assert.equal(oversell.status, 409, "checkout must reject quantities above shared remaining stock");
+  const invalidUnit = await checkout({ id: "measured-invalid-unit-1", method: "cash", received: 90,
+    lines: [{ id: "measured-flour", qty: 500, unitId: "unknown-pack" }] });
+  assert.equal(invalidUnit.status, 409, "checkout must reject unknown selling units");
+  const afterRejectedSales = await (await fetch(base + "/api/products", { headers: { Cookie: cookie } })).json();
+  assert.equal(afterRejectedSales.products.find(p => p.id === "measured-flour").stock, 350,
+    "rejected sales must not change measured stock");
+
+  const overRefund = await fetch(base + "/api/refunds/process", {
+    method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ id: "fractional-refund-over-1", saleNo: soldBody.sale.no, restock: true,
+      reason: "Invalid over-refund", lines: [{ lineIndex: 0, qty: 200 }] })
+  });
+  assert.equal(overRefund.status, 409, "refunds must not exceed the original measured quantity");
+  const afterRejectedRefund = await (await fetch(base + "/api/products", { headers: { Cookie: cookie } })).json();
+  assert.equal(afterRejectedRefund.products.find(p => p.id === "measured-flour").stock, 350,
+    "rejected refund must not change stock");
+
 
   const unauthorizedExpense = await fetch(base + "/api/expenses");
   assert.equal(unauthorizedExpense.status, 401, "expense reads require owner login");
