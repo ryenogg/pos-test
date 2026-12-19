@@ -1157,7 +1157,7 @@ function render() {
     if (typeof it.cost === "number") {
       const profit = Math.round((it.price - it.cost) * 100) / 100;
       const margin = it.price > 0 ? Math.round(profit / it.price * 1000) / 10 : 0;
-      extra.textContent = "Supplier cost: " + fmtUnit(it.cost) + "  ·  Profit: " + money(profit) + " each (" + margin + "%)";
+      extra.textContent = "Supplier cost: " + fmtUnit(it.cost) + " / " + displayUnit + "  ·  Profit: " + money(profit) + " / " + displayUnit + " (" + margin + "%)";
     } else {
       extra.textContent = "Supplier cost not set. Tap Edit to add it.";
     }
