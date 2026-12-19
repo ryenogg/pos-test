@@ -3,7 +3,7 @@
 This branch adds an Express + SQLite backend to the existing static POS repository. It keeps the existing root-level `index.html` and serves only the known frontend files; it does not expose the repository directory as a public static folder.
 
 ## Requirements
-- Node.js 20 or newer
+- Node.js 22 or newer
 - npm
 
 ## Run locally
