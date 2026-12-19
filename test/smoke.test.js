@@ -81,6 +81,66 @@ test("backend smoke test: owner auth and product CRUD", async (t) => {
   assert.equal(body.products[0].categoryId, "test-category", "product metadata should survive round-trip");
   assert.equal(body.products[0].batches[0].qty, 3);
 
+  // End-to-end measured checkout/refund: stock stays in base grams while
+  // receipts and refunds preserve the exact peso amount and selling unit.
+  const measured = {
+    id: "measured-flour", barcode: "FLOUR-001", name: "Measured Flour",
+    price: 200, cost: 100, stock: 1000,
+    batches: [{ date: "2030-01-01", qty: 1000, cost: 0.1 }],
+    metadata: { measureUnit: "kg", sellingUnits: [
+      { id: "half-kilo", label: "½ kg pack", basePerUnit: 500, priceCents: 9000 }
+    ] }
+  };
+  const measuredSave = await fetch(base + "/api/products", {
+    method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify(measured)
+  });
+  assert.equal(measuredSave.status, 200, "measured product should save: " + await measuredSave.clone().text());
+  const checkout = payload => fetch(base + "/api/checkout", {
+    method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify(payload)
+  });
+  const fractionalSale = {
+    id: "fractional-sale-1", method: "cash", received: 50,
+    lines: [{ id: "measured-flour", qty: 250, unitId: "base" }]
+  };
+  const sold = await checkout(fractionalSale);
+  assert.equal(sold.status, 201, "250g measured checkout should succeed: " + await sold.clone().text());
+  const soldBody = await sold.json();
+  assert.equal(soldBody.sale.total, 50);
+  assert.equal(soldBody.sale.lines[0].lineTotalCents, 5000);
+  assert.equal(soldBody.sale.lines[0].baseQty, 250);
+  const soldRetry = await checkout(fractionalSale);
+  assert.equal(soldRetry.status, 200, "checkout retry must be idempotent");
+  const afterFractionalSale = await (await fetch(base + "/api/products", { headers: { Cookie: cookie } })).json();
+  const measuredAfterSale = afterFractionalSale.products.find(p => p.id === "measured-flour");
+  assert.equal(measuredAfterSale.stock, 750, "checkout deducts exact base grams");
+  assert.equal(measuredAfterSale.batches[0].qty, 750, "batch stock follows base-unit deduction");
+
+  const refund = await fetch(base + "/api/refunds/process", {
+    method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ id: "fractional-refund-1", saleNo: soldBody.sale.no, restock: true,
+      reason: "Customer returned 100g", lines: [{ lineIndex: 0, qty: 100 }] })
+  });
+  assert.equal(refund.status, 200, "partial measured refund should succeed: " + await refund.clone().text());
+  const refundBody = await refund.json();
+  assert.equal(refundBody.refund.amount, 20, "partial refund must be proportional to original centavos");
+  assert.equal(refundBody.refund.lines[0].lineTotalCents, 2000);
+  const afterRefund = await (await fetch(base + "/api/products", { headers: { Cookie: cookie } })).json();
+  assert.equal(afterRefund.products.find(p => p.id === "measured-flour").stock, 850,
+    "restock returns the refunded base grams");
+
+  const alternateSale = await checkout({ id: "alternate-unit-sale-1", method: "cash", received: 90,
+    lines: [{ id: "measured-flour", qty: 500, unitId: "half-kilo" }] });
+  assert.equal(alternateSale.status, 201, "alternate selling unit should share measured stock: " + await alternateSale.clone().text());
+  const alternateBody = await alternateSale.json();
+  assert.equal(alternateBody.sale.total, 90);
+  assert.equal(alternateBody.sale.lines[0].unitLabel, "½ kg pack");
+  assert.equal(alternateBody.sale.lines[0].lineTotalCents, 9000);
+  const afterAlternate = await (await fetch(base + "/api/products", { headers: { Cookie: cookie } })).json();
+  assert.equal(afterAlternate.products.find(p => p.id === "measured-flour").stock, 350,
+    "alternate-unit sale deducts 500g from the same stock pool");
+
   const removed = await fetch(base + "/api/products/test-product", {
     method: "DELETE", headers: { Cookie: cookie }
   });
