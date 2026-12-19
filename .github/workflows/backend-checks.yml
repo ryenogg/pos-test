@@ -8,9 +8,6 @@ on:
       - feature/fractional-inventory
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   smoke-test:
     runs-on: ubuntu-latest
@@ -23,16 +20,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Preserve generated dependency lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: updated-package-lock
-          path: package-lock.json
-          if-no-files-found: error
-      - name: Report dependency advisories
-        run: |
-          npm audit --json > /tmp/npm-audit.json || true
-          node -e "const a=require('/tmp/npm-audit.json'); console.log(JSON.stringify(a.vulnerabilities || {}, null, 2))"
+      - name: Enforce dependency security audit
+        run: npm audit --audit-level=low
       - name: Check JavaScript syntax
         run: |
           node --check server.js
