@@ -1889,7 +1889,7 @@ function chooseMeasuredQuantity(item,date) {
   const input=document.createElement("input");input.type="number";input.min="0";input.step="any";input.inputMode="decimal";input.value="1";
   const summary=document.createElement("p");
   const shortcuts=document.createElement("div");shortcuts.className="row";
-  for(const n of [.25,.5,.75,1])shortcuts.appendChild(button(String(n),()=>{mode.value="qty";input.value=String(n);refresh();}));
+  for(const [n,label] of [[.25,"¼"],[.5,"½"],[.75,"¾"],[1,"1"]])shortcuts.appendChild(button(label,()=>{mode.value="qty";input.value=String(n);refresh();}));
   function selection(){
     const u=options.find(x=>x.id===sel.value);
     const raw=Number(input.value);
@@ -3202,7 +3202,7 @@ const refundedQty = (saleNo, idx) => refunds.filter(r => r.saleNo === saleNo)
 
 function refundLineAmount(l,baseQty) {
   if(Number.isSafeInteger(l.lineTotalCents)&&Number.isSafeInteger(l.baseQty)&&l.baseQty>0){const c=(BigInt(l.lineTotalCents)*BigInt(baseQty)*2n+BigInt(l.baseQty))/(2n*BigInt(l.baseQty));return Number(c)/100;}
-  return Number(l.price||0)*baseQty;
+  return Number(l.price||0)*baseQty/(l.basePerUnit||1);
 }
 function updateRefundTotal() {
   const total = refundSale ? refundSale.lines.reduce((t,l,i)=>t+refundLineAmount(l,rfQty[i]||0),0) : 0;
@@ -3443,7 +3443,7 @@ function lineKey(line) {
 }
 
 // Add up every sale into periods (oldest first): revenue, cost of goods, profit, expenses, per-item totals
-function recordedLineAmount(l) { return Number.isSafeInteger(l.lineTotalCents) ? l.lineTotalCents/100 : l.price*l.qty; }
+function recordedLineAmount(l) { return Number.isSafeInteger(l.lineTotalCents) ? l.lineTotalCents/100 : l.price*l.qty/(l.basePerUnit||1); }
 function recordedLineCost(l) { return l.cost*l.qty; }
 function recordedLineQuantity(l) { return l.basePerUnit ? (l.qty/l.basePerUnit)+" "+l.unitLabel : String(l.qty); }
 
