@@ -149,7 +149,10 @@ app.post("/api/stock-check", auth.requireOwner, (req,res) => {
           if (expected !== c.expected) throw new Error("Stock changed. Recount.");
           if (b) b.qty = c.counted; else stock = c.counted;
           const diff = c.counted - expected;
-          if (diff) db.prepare("INSERT INTO stock_history(data) VALUES (?)").run(JSON.stringify({date:new Date().toISOString(),itemId:row.id,name:row.name,batchDate:b?.date || null,type:"count",expected,counted:c.counted,diff,value:Math.round(diff*(b?.cost ?? (row.cost || 0)/100)*100)/100,by:"Owner",note:String(req.body.note || "").slice(0,1000)}));
+          const measureUnit=JSON.parse(row.metadata_json || "{}").measureUnit || "pc";
+          const measureScale=["kg","L","m"].includes(measureUnit)?1000:1;
+          const baseUnitCost=b?.cost ?? (row.cost || 0)/100/measureScale;
+          if (diff) db.prepare("INSERT INTO stock_history(data) VALUES (?)").run(JSON.stringify({date:new Date().toISOString(),itemId:row.id,name:row.name,measureUnit,batchDate:b?.date || null,type:"count",expected,counted:c.counted,diff,value:Math.round(diff*baseUnitCost*100)/100,by:"Owner",note:String(req.body.note || "").slice(0,1000)}));
         }
         if (batches.length) stock = batches.reduce((sum,b)=>sum+b.qty,0);
         db.prepare("UPDATE products SET stock=?,batches_json=?,updated_at=? WHERE id=?").run(stock,JSON.stringify(batches.filter(b=>b.qty>0)),new Date().toISOString(),row.id);
