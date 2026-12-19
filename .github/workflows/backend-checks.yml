@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - add-shop-pos-backend
+      - feature/fractional-inventory
+  workflow_dispatch:
 
 jobs:
   smoke-test:
