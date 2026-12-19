@@ -4113,16 +4113,20 @@ function renderStock() {
   table.innerHTML = "<thead><tr><th>Product</th><th>Expected</th><th>Counted</th><th>Difference</th></tr></thead>";
   const body = document.createElement("tbody"); table.appendChild(body); wrap.appendChild(table);
   function totals() {
-    let added=0, missing=0;
+    const added=new Map(), missing=new Map();
     for (const it of items) {
+      const unit=it.measureUnit||"pc", scale=["kg","L","m"].includes(unit)?1000:1;
       const parts = it.batches?.length ? it.batches.map((b,i)=>({key:it.id+":"+i,expected:b.qty})) : [{key:it.id+":x",expected:it.stock}];
       for (const p of parts) {
         const raw=stockCounts[p.key]; if(raw===undefined || raw==="") continue;
         const n=Number(raw); if(!Number.isSafeInteger(n)||n<0) continue;
-        const d=n-p.expected; added+=Math.max(0,d); missing+=Math.max(0,-d);
+        const d=n-p.expected;
+        if(d>0)added.set(unit,(added.get(unit)||0)+d/scale);
+        if(d<0)missing.set(unit,(missing.get(unit)||0)-d/scale);
       }
     }
-    summary.textContent="Total added: +"+added+" · Total missing: −"+missing;
+    const parts=map=>[...map].map(([unit,value])=>"+"+Number(value.toFixed(3))+" "+unit);
+    summary.textContent="Total added: "+(parts(added).join(", ")||"0")+" · Total missing: "+(parts(missing).map(x=>x.replace(/^\+/,"−")).join(", ")||"0");
   }
   for (const it of shown) {
     const rows = it.batches?.length ? it.batches.map((b,i)=>({key:it.id+":"+i,label:niceDate(b.date),expected:b.qty})) : [{key:it.id+":x",label:"",expected:it.stock}];
@@ -4134,7 +4138,7 @@ function renderStock() {
       const counted=document.createElement("td"), diff=document.createElement("td");
       const inp=document.createElement("input"); inp.type="number"; inp.inputMode="decimal"; inp.min=0; inp.step=1/stockScale; inp.placeholder="Counted"; inp.style.width="76px"; inp.value=stockCounts[r.key]===undefined?"":String(Number(stockCounts[r.key])/stockScale);
       inp.setAttribute("aria-label","Counted "+name.textContent);
-      function update(){ const entered=Number(inp.value), n=Math.round(entered*stockScale), d=n-r.expected; diff.textContent=inp.value===""?"—":!Number.isSafeInteger(n)||n<0?"Invalid":d>0?"+"+d:String(d); diff.className=d<0?"low":""; totals(); }
+      function update(){ const entered=Number(inp.value), n=Math.round(entered*stockScale), d=n-r.expected; diff.textContent=inp.value===""?"—":!Number.isSafeInteger(n)||n<0?"Invalid":(d>0?"+":"")+(d/stockScale)+" "+(it.measureUnit||"pc"); diff.className=d<0?"low":""; totals(); }
       inp.oninput=()=>{if(!stockVersions[it.id]) stockVersions[it.id]=it.updated_at; stockCounts[r.key]=inp.value; update();};
       counted.appendChild(inp); row.append(name,expected,counted,diff); body.appendChild(row); update();
     }
@@ -4147,12 +4151,13 @@ function renderStock() {
   for (const a of [...adjustments].reverse().slice(0, 20)) {
     const row = document.createElement("div"); row.className = "mrow";
     const left = document.createElement("span");
-    left.textContent = a.name + (a.batchDate ? " · " + niceDate(a.batchDate) : "") + " · " + a.expected + " → " + a.counted;
+    const unit=(items.find(it=>it.id===a.itemId)?.measureUnit)||a.measureUnit||"pc", scale=["kg","L","m"].includes(unit)?1000:1;
+    left.textContent = a.name + (a.batchDate ? " · " + niceDate(a.batchDate) : "") + " · " + (a.expected/scale) + " " + unit + " → " + (a.counted/scale) + " " + unit;
     const small = document.createElement("small");
     small.textContent = new Date(a.date).toLocaleString() + " · " + (a.type === "discard" ? "discarded" : "stock check") + " · " + a.by + (a.note ? " · " + a.note : "");
     left.appendChild(small);
     const right = document.createElement("strong");
-    right.textContent = (a.diff > 0 ? "+" + a.diff + " added" : Math.abs(a.diff) + " missing") + " (" + money(a.value) + ")";
+    right.textContent = (a.diff > 0 ? "+" + (a.diff/scale) + " " + unit + " added" : (Math.abs(a.diff)/scale) + " " + unit + " missing") + " (" + money(a.value) + ")";
     if (a.value < 0) right.className = "low";
     row.append(left, right);
     hist.appendChild(row);
