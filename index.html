@@ -1133,13 +1133,14 @@ function render() {
     const name = document.createElement("span");
     name.className = "name"; name.textContent = it.name;
     const price = document.createElement("span");
-    price.className = "price"; price.textContent = money(it.price);
+    price.className = "price"; price.textContent = money(it.price) + " / " + (it.measureUnit || "each");
     top.append(name, price);
 
     const meta = document.createElement("div");
     meta.className = "meta";
     const stock = document.createElement("span");
-    stock.textContent = "Stock: " + it.stock;
+    const displayUnit=it.measureUnit || "pc", displayScale=["kg","L","m"].includes(displayUnit)?1000:1;
+    stock.textContent = "Stock: " + (it.stock/displayScale) + " " + displayUnit;
     if (it.stock <= lowLimit(it)) stock.className = "low";
     meta.append(stock, document.createTextNode("  ·  Barcode: " + (it.barcode || "none")));
 
@@ -1173,7 +1174,7 @@ function render() {
       batches.forEach((b, n) => {
         const days = daysUntil(b.date);
         const span = document.createElement("span");
-        span.textContent = niceDate(b.date) + " (×" + b.qty + (typeof b.cost === "number" ? " @ " + money(b.cost) : "") + ")" +
+        span.textContent = niceDate(b.date) + " (×" + (b.qty/displayScale) + " " + displayUnit + (typeof b.cost === "number" ? " @ " + money(b.cost*displayScale) + "/" + displayUnit : "") + ")" +
           (days < 0 ? " expired" : days === 0 ? " today" : days <= 30 ? " " + days + "d left" : "");
         if (days <= 30) span.className = "low";
         exp.append(span);
@@ -1197,7 +1198,7 @@ function render() {
     for (const [label, value] of [["Sold", counts.sold], ["Refunded", counts.refunded], ["Net sold", counts.sold-counts.refunded]]) {
       const cell = document.createElement("span");
       const title = document.createElement("small"); title.textContent = label;
-      const amount = document.createElement("strong"); amount.textContent = value.toLocaleString();
+      const amount = document.createElement("strong"); amount.textContent = (value/displayScale).toLocaleString(undefined,{maximumFractionDigits:3}) + " " + displayUnit;
       cell.append(title, amount); soldSummary.append(cell);
     }
     soldSummary.setAttribute("aria-label","All-time product sales");
@@ -1808,7 +1809,7 @@ function renderBrowse() {
     if (it.stock <= 0) tile.classList.add("out-of-stock");
     const name = document.createElement("strong"); name.textContent = it.name;
     const category = document.createElement("span"); category.className = "meta"; category.textContent = catName(it) || "Uncategorized";
-    const stock = document.createElement("span"); stock.className = "meta"; stock.textContent = it.stock > 0 ? it.stock + " in stock" : "Out of stock";
+    const stock = document.createElement("span"); stock.className = "meta"; stock.textContent = it.stock > 0 ? formatBaseQuantity(it,it.stock) + " in stock" : "Out of stock";
     const price = document.createElement("b"); price.textContent = money(it.price);
     tile.append(name, category, stock, price);
     tile.onclick = () => { if (it.stock <= 0) showMsg("“" + it.name + "” is out of stock."); else addItem(it); };
