@@ -1810,7 +1810,7 @@ function renderBrowse() {
     const name = document.createElement("strong"); name.textContent = it.name;
     const category = document.createElement("span"); category.className = "meta"; category.textContent = catName(it) || "Uncategorized";
     const stock = document.createElement("span"); stock.className = "meta"; stock.textContent = it.stock > 0 ? formatBaseQuantity(it,it.stock) + " in stock" : "Out of stock";
-    const price = document.createElement("b"); price.textContent = money(it.price);
+    const price = document.createElement("b"); price.textContent = money(it.price) + " / " + (it.measureUnit || "each");
     tile.append(name, category, stock, price);
     tile.onclick = () => { if (it.stock <= 0) showMsg("“" + it.name + "” is out of stock."); else addItem(it); };
     list.appendChild(tile);
