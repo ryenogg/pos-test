@@ -81,6 +81,55 @@ test("backend smoke test: owner auth and product CRUD", async (t) => {
   assert.equal(body.products[0].categoryId, "test-category", "product metadata should survive round-trip");
   assert.equal(body.products[0].batches[0].qty, 3);
 
+  const removed = await fetch(base + "/api/products/test-product", {
+    method: "DELETE", headers: { Cookie: cookie }
+  });
+  assert.equal(removed.status, 200, "authenticated product delete should work");
+  const after = await (await fetch(base + "/api/products", { headers: { Cookie: cookie } })).json();
+  assert.equal(after.products.length, 0);
+
+
+  const saleHeaders = { "Content-Type": "application/json", Cookie: cookie };
+  assert.equal((await fetch(base + "/api/sales")).status, 401, "sales reads require owner login");
+  const testSale = {
+    id: "test-sale-unique-1", no: 1, date: "2026-10-18T10:00:00.000Z",
+    total: 25, received: 30, change: 5, method: "cash",
+    lines: [{ id: "test-product", name: "Test Product", barcode: "TEST-001", price: 25, cost: 10, qty: 1 }]
+  };
+  const saveSale = (payload) => fetch(base + "/api/sales", {
+    method: "POST", headers: saleHeaders, body: JSON.stringify(payload)
+  });
+  assert.equal((await saveSale(testSale)).status, 201, "new sale should save");
+  const retriedSale = await saveSale(testSale);
+  assert.equal(retriedSale.status, 200, "same sale should be idempotent");
+  assert.equal((await retriedSale.json()).alreadyExists, true);
+  assert.equal((await saveSale({ ...testSale, total: 26 })).status, 409, "same ID with changed amount must conflict");
+  assert.equal((await saveSale({ ...testSale, id: "different-sale" })).status, 409, "same receipt with different ID must conflict");
+  assert.equal((await saveSale({ ...testSale, id: "bad-sale", no: 2, lines: [] })).status, 400, "empty sales should be rejected");
+
+  const assignSale = (payload) => fetch(base + "/api/sales/assigned", {
+    method: "POST", headers: saleHeaders, body: JSON.stringify(payload)
+  });
+  const { no: unusedNo, ...unassigned } = testSale;
+  const assignedA = { ...unassigned, id: "assigned-sale-a" };
+  const assignedB = { ...unassigned, id: "assigned-sale-b" };
+  const firstAssigned = await assignSale(assignedA);
+  assert.equal(firstAssigned.status, 201, "server should assign a receipt");
+  const assignedAResult = await firstAssigned.json();
+  assert.equal(assignedAResult.sale.no, 2);
+  const secondAssigned = await assignSale(assignedB);
+  assert.equal(secondAssigned.status, 201);
+  assert.equal((await secondAssigned.json()).sale.no, 3, "separate sales receive unique sequential receipts");
+  const assignedRetry = await assignSale(assignedA);
+  assert.equal(assignedRetry.status, 200);
+  assert.equal((await assignedRetry.json()).sale.no, 2, "retry returns original receipt");
+  assert.equal((await assignSale({ ...assignedA, total: 27 })).status, 409, "changed sale cannot reuse ID");
+  assert.equal((await assignSale({ ...assignedA, no: 99 })).status, 400, "client cannot assign number on this endpoint");
+
+  const listedSales = await (await fetch(base + "/api/sales", { headers: { Cookie: cookie } })).json();
+  assert.equal(listedSales.sales.length, 3);
+  assert.deepEqual(listedSales.sales.find(x => x.id === testSale.id), testSale);
+
   // End-to-end measured checkout/refund: stock stays in base grams while
   // receipts and refunds preserve the exact peso amount and selling unit.
   const measured = {
@@ -141,54 +190,6 @@ test("backend smoke test: owner auth and product CRUD", async (t) => {
   assert.equal(afterAlternate.products.find(p => p.id === "measured-flour").stock, 350,
     "alternate-unit sale deducts 500g from the same stock pool");
 
-  const removed = await fetch(base + "/api/products/test-product", {
-    method: "DELETE", headers: { Cookie: cookie }
-  });
-  assert.equal(removed.status, 200, "authenticated product delete should work");
-  const after = await (await fetch(base + "/api/products", { headers: { Cookie: cookie } })).json();
-  assert.equal(after.products.length, 0);
-
-
-  const saleHeaders = { "Content-Type": "application/json", Cookie: cookie };
-  assert.equal((await fetch(base + "/api/sales")).status, 401, "sales reads require owner login");
-  const testSale = {
-    id: "test-sale-unique-1", no: 1, date: "2026-10-18T10:00:00.000Z",
-    total: 25, received: 30, change: 5, method: "cash",
-    lines: [{ id: "test-product", name: "Test Product", barcode: "TEST-001", price: 25, cost: 10, qty: 1 }]
-  };
-  const saveSale = (payload) => fetch(base + "/api/sales", {
-    method: "POST", headers: saleHeaders, body: JSON.stringify(payload)
-  });
-  assert.equal((await saveSale(testSale)).status, 201, "new sale should save");
-  const retriedSale = await saveSale(testSale);
-  assert.equal(retriedSale.status, 200, "same sale should be idempotent");
-  assert.equal((await retriedSale.json()).alreadyExists, true);
-  assert.equal((await saveSale({ ...testSale, total: 26 })).status, 409, "same ID with changed amount must conflict");
-  assert.equal((await saveSale({ ...testSale, id: "different-sale" })).status, 409, "same receipt with different ID must conflict");
-  assert.equal((await saveSale({ ...testSale, id: "bad-sale", no: 2, lines: [] })).status, 400, "empty sales should be rejected");
-
-  const assignSale = (payload) => fetch(base + "/api/sales/assigned", {
-    method: "POST", headers: saleHeaders, body: JSON.stringify(payload)
-  });
-  const { no: unusedNo, ...unassigned } = testSale;
-  const assignedA = { ...unassigned, id: "assigned-sale-a" };
-  const assignedB = { ...unassigned, id: "assigned-sale-b" };
-  const firstAssigned = await assignSale(assignedA);
-  assert.equal(firstAssigned.status, 201, "server should assign a receipt");
-  const assignedAResult = await firstAssigned.json();
-  assert.equal(assignedAResult.sale.no, 2);
-  const secondAssigned = await assignSale(assignedB);
-  assert.equal(secondAssigned.status, 201);
-  assert.equal((await secondAssigned.json()).sale.no, 3, "separate sales receive unique sequential receipts");
-  const assignedRetry = await assignSale(assignedA);
-  assert.equal(assignedRetry.status, 200);
-  assert.equal((await assignedRetry.json()).sale.no, 2, "retry returns original receipt");
-  assert.equal((await assignSale({ ...assignedA, total: 27 })).status, 409, "changed sale cannot reuse ID");
-  assert.equal((await assignSale({ ...assignedA, no: 99 })).status, 400, "client cannot assign number on this endpoint");
-
-  const listedSales = await (await fetch(base + "/api/sales", { headers: { Cookie: cookie } })).json();
-  assert.equal(listedSales.sales.length, 3);
-  assert.deepEqual(listedSales.sales.find(x => x.id === testSale.id), testSale);
 
   const unauthorizedExpense = await fetch(base + "/api/expenses");
   assert.equal(unauthorizedExpense.status, 401, "expense reads require owner login");
